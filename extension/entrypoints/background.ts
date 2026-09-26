@@ -70,7 +70,7 @@ async function refresh(): Promise<Snapshot> {
 
     const snapshot: Snapshot = {
       user,
-      courses,
+      allCourses: courses,
       tasks,
       fetchedAt: new Date().toISOString(),
       error: null,

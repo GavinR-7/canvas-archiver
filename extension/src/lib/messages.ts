@@ -38,7 +38,16 @@ export interface SnapshotError {
  */
 export interface Snapshot {
   user: CanvasUser | null;
-  courses: Course[];
+  /**
+   * Every course Canvas reports, unfiltered — including terms that ended years
+   * ago, which Canvas still calls `active`.
+   *
+   * Named `allCourses` rather than `courses` on purpose. Views must read it
+   * through `useCourseGroups`, which applies the current-term filter; a field
+   * called `courses` invited rendering it directly, and that is exactly the bug
+   * that shipped. The awkward name is the guardrail.
+   */
+  allCourses: Course[];
   tasks: Task[];
   /** When this data was fetched from Canvas. ISO 8601 UTC. */
   fetchedAt: string | null;
@@ -48,7 +57,7 @@ export interface Snapshot {
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   user: null,
-  courses: [],
+  allCourses: [],
   tasks: [],
   fetchedAt: null,
   error: null,

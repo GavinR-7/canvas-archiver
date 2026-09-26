@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Course } from "@/src/types/canvas";
+import type { Term } from "@/src/types/canvas";
 import {
   UNKNOWN_TERM,
+  classifyTerm,
   currentTermCode,
-  partitionByCurrentTerm,
+  groupCoursesByTerm,
   resolveTerm,
   termCodeFromDate,
   termCodeFromName,
@@ -91,61 +92,134 @@ describe("currentTermCode", () => {
   });
 });
 
-describe("partitionByCurrentTerm", () => {
-  const course = (id: number, code: string, endAt: string | null = null): Course =>
-    ({
-      id,
-      name: `Course ${id}`,
-      courseCode: `C ${id}`,
-      term: { id: null, name: code, startAt: null, endAt, code },
-      enrollmentState: "active",
-      workflowState: "available",
-      restricted: false,
-      htmlUrl: "",
-    }) as Course;
+/**
+ * Term classification.
+ *
+ * The cases that matter are the ones where the term *name* is useless, because
+ * that is the situation the first version got wrong: it derived everything from
+ * a regex over free text and had no answer when the text did not parse.
+ */
+describe("classifyTerm", () => {
+  const now = new Date(2026, 8, 26); // Sat 26 Sep 2026
 
-  const september2026 = new Date(2026, 8, 26);
-
-  it("keeps only the current term by default", () => {
-    // The reported bug: a 2018 orientation module is still `active` in Canvas
-    // and was showing alongside this term's courses.
-    const { current, other } = partitionByCurrentTerm(
-      [course(1, "FA26"), course(2, "FA26"), course(3, "SU18"), course(4, "SP26")],
-      september2026,
-    );
-
-    expect(current.map((c) => c.id)).toEqual([1, 2]);
-    expect(other.map((c) => c.id)).toEqual([3, 4]);
+  const term = (over: Partial<Term> = {}): Term => ({
+    id: null, name: null, startAt: null, endAt: null, code: UNKNOWN_TERM, ...over,
   });
 
-  it("falls back to the newest term when none matches today", () => {
-    // Mid-August: the calendar says FA26 but enrolments are only SP26/SU26.
-    const { current } = partitionByCurrentTerm(
-      [course(1, "SP26"), course(2, "SU26")],
-      september2026,
+  it("retires a term that has ended, whatever its name says", () => {
+    // The reported bug: SU18 orientation showing as current.
+    expect(classifyTerm(
+      term({ name: "Summer 2018", code: "SU18",
+             startAt: "2018-06-01T00:00:00Z", endAt: "2018-08-15T00:00:00Z" }), now,
+    )).toBe("past");
+  });
+
+  it("retires an ended term even when the name is unparseable", () => {
+    // Dates beat names -- this is the whole point of the reordering.
+    expect(classifyTerm(
+      term({ name: "Default Term", endAt: "2018-08-15T00:00:00Z" }), now,
+    )).toBe("past");
+  });
+
+  it("accepts a term whose window brackets now", () => {
+    expect(classifyTerm(
+      term({ name: "Fall 2026", code: "FA26",
+             startAt: "2026-08-24T00:00:00Z", endAt: "2026-12-20T00:00:00Z" }), now,
+    )).toBe("current");
+  });
+
+  it("accepts a running term even if the code parsed wrongly", () => {
+    // e.g. "2026-2027 Fall" mis-parses to FA27; the dates are still right.
+    expect(classifyTerm(
+      term({ name: "2026-2027 Fall", code: "FA27",
+             startAt: "2026-08-24T00:00:00Z", endAt: "2026-12-20T00:00:00Z" }), now,
+    )).toBe("current");
+  });
+
+  it("defers a term that has not started", () => {
+    expect(classifyTerm(
+      term({ code: "SP27", startAt: "2027-01-20T00:00:00Z" }), now,
+    )).toBe("future");
+  });
+
+  it("treats an open-ended started term as still running", () => {
+    expect(classifyTerm(term({ startAt: "2026-08-24T00:00:00Z" }), now)).toBe("current");
+  });
+
+  it("falls back to the code when there are no dates at all", () => {
+    expect(classifyTerm(term({ code: "FA26" }), now)).toBe("current");
+    expect(classifyTerm(term({ code: "SU18" }), now)).toBe("past");
+    expect(classifyTerm(term({ code: "SP27" }), now)).toBe("future");
+  });
+
+  it("says unknown rather than guessing", () => {
+    expect(classifyTerm(term({ name: "Default Term" }), now)).toBe("unknown");
+  });
+
+  it("ignores an unparseable date rather than throwing", () => {
+    expect(classifyTerm(term({ code: "FA26", endAt: "not-a-date" }), now)).toBe("current");
+  });
+});
+
+describe("groupCoursesByTerm", () => {
+  const now = new Date(2026, 8, 26);
+
+  const course = (id: number, over: Partial<Term> = {}) => ({
+    id,
+    term: { id: null, name: null, startAt: null, endAt: null, code: UNKNOWN_TERM, ...over } as Term,
+  });
+
+  const fall26 = { name: "Fall 2026", code: "FA26",
+                   startAt: "2026-08-24T00:00:00Z", endAt: "2026-12-20T00:00:00Z" };
+  const summer18 = { name: "Summer 2018", code: "SU18",
+                     startAt: "2018-06-01T00:00:00Z", endAt: "2018-08-15T00:00:00Z" };
+
+  it("keeps only the running term, retiring old orientation modules", () => {
+    const { current, other, basis } = groupCoursesByTerm(
+      [course(1, fall26), course(2, summer18), course(3, fall26), course(4, summer18)],
+      now,
+    );
+
+    expect(current.map((c) => c.id)).toEqual([1, 3]);
+    expect(other.map((c) => c.id)).toEqual([2, 4]);
+    expect(basis).toBe("term-dates");
+  });
+
+  it("never returns an empty current list when courses exist", () => {
+    // The failure mode worth guarding: a filter that hides everything looks
+    // identical to a broken extension.
+    const { current, basis } = groupCoursesByTerm(
+      [course(1, summer18), course(2, { code: "SP19" })], now,
+    );
+
+    expect(current.length).toBeGreaterThan(0);
+    expect(basis).toBe("fallback-newest");
+  });
+
+  it("promotes the newest term during a between-terms break", () => {
+    const { current } = groupCoursesByTerm(
+      [course(1, { code: "SP26" }), course(2, { code: "SU26" })],
+      new Date(2026, 11, 28), // late December, nothing running
     );
     expect(current.map((c) => c.id)).toEqual([2]);
   });
 
-  it("excludes a course whose term has already ended", () => {
-    const { current, other } = partitionByCurrentTerm(
-      [course(1, "FA26"), course(2, "FA26", "2026-09-01T00:00:00Z")],
-      september2026,
+  it("prefers a nameable term over an unknown one when falling back", () => {
+    const { current } = groupCoursesByTerm(
+      [course(1, {}), course(2, { code: "SP19" })], now,
     );
-    expect(current.map((c) => c.id)).toEqual([1]);
-    expect(other.map((c) => c.id)).toEqual([2]);
+    expect(current.map((c) => c.id)).toEqual([2]);
   });
 
-  it("puts undatable courses in other rather than guessing", () => {
-    const { current, other } = partitionByCurrentTerm(
-      [course(1, "FA26"), course(2, UNKNOWN_TERM)],
-      september2026,
+  it("orders other terms newest first", () => {
+    const { other } = groupCoursesByTerm(
+      [course(1, fall26), course(2, { code: "SU18" }), course(3, { code: "SP24" })],
+      now,
     );
-    expect(current.map((c) => c.id)).toEqual([1]);
-    expect(other.map((c) => c.id)).toEqual([2]);
+    expect(other.map((c) => c.term.code)).toEqual(["SP24", "SU18"]);
   });
 
-  it("returns empty partitions for no courses rather than throwing", () => {
-    expect(partitionByCurrentTerm([], september2026)).toEqual({ current: [], other: [] });
+  it("reports basis empty for no courses", () => {
+    expect(groupCoursesByTerm([], now)).toEqual({ current: [], other: [], basis: "empty" });
   });
 });
