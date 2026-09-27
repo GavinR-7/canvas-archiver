@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gradescope spike</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { width: 520px; margin: 0; padding: 14px;
+         font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  h1 { font-size: 14px; margin: 0 0 2px; }
+  p.sub { margin: 0 0 12px; opacity: .7; font-size: 12px; }
+  button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 6px;
+           border: 1px solid currentColor; background: transparent; cursor: pointer; }
+  button[disabled] { opacity: .5; cursor: default; }
+  .test { margin-top: 14px; border-top: 1px solid rgba(128,128,128,.35); padding-top: 10px; }
+  .test h2 { font-size: 13px; margin: 0 0 2px; }
+  .detail { font-size: 11px; opacity: .7; margin: 0 0 8px; }
+  .verdict { font-weight: 700; }
+  .yes { color: #15803d; } .no { color: #b91c1c; } .warn { color: #a16207; }
+  pre { margin: 4px 0 0; padding: 6px; font-size: 11px; background: rgba(128,128,128,.12);
+        border-radius: 4px; white-space: pre-wrap; word-break: break-word; max-height: 240px;
+        overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 11px; margin-top: 4px; }
+  td, th { border-bottom: 1px solid rgba(128,128,128,.25); padding: 3px 4px; text-align: left;
+           vertical-align: top; }
+  .hits { font-size: 11px; opacity: .85; margin-top: 4px; }
+  #out:empty::before { content: "Not run yet."; opacity: .6; }
+</style>
+</head>
+<body>
+  <h1>Gradescope spike</h1>
+  <p class="sub">
+    What can the extension read from Gradescope using the session already in this
+    browser? Open a Gradescope tab first if you like — it is not required.
+  </p>
+  <button id="run">Run spike</button>
+  <div id="out"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

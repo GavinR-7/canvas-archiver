@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Gradescope spike",
+  "version": "0.0.1",
+  "description": "Throwaway. Determines what the extension can read from Gradescope using an existing browser session.",
+  "host_permissions": [
+    "https://www.gradescope.com/*",
+    "https://gradescope.com/*"
+  ],
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Gradescope spike" }
+}
