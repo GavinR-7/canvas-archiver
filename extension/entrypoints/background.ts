@@ -27,7 +27,7 @@ import {
 } from "@/src/canvas/api";
 import { CanvasError, SessionExpiredError } from "@/src/canvas/errors";
 import { groupCoursesByTerm } from "@/src/canvas/terms";
-import { cancelJob, readJob, runDownloadJob } from "@/src/lib/downloads";
+import { cancelJob, dismissJob, readJob, runDownloadJob } from "@/src/lib/downloads";
 import {
   EMPTY_SNAPSHOT,
   type Request,
@@ -207,6 +207,9 @@ export default defineBackground(() => {
           return readJob();
         case "CANCEL_DOWNLOAD":
           await cancelJob();
+          return { ok: true };
+        case "DISMISS_DOWNLOAD":
+          await dismissJob();
           return { ok: true };
         case "START_DOWNLOAD":
           return runDownloadJob(

@@ -22,6 +22,7 @@ import {
 import {
   Button, CourseDot, EmptyState, ErrorBanner, SectionLabel, Spinner, StatusBadge,
 } from "@/src/ui/primitives";
+import { useCourseGroups } from "@/src/ui/useCourseGroups";
 import { useNow } from "@/src/ui/useNow";
 import { useNewItems, useSnapshot } from "@/src/ui/useSnapshot";
 import type { NewItemKind } from "@/src/lib/seen";
@@ -45,9 +46,14 @@ export default function App() {
   const { snapshot, loading, refreshing, refresh } = useSnapshot();
   const now = useNow();
   const { items: newItems } = useNewItems(snapshot);
+  // The panel reads the personal layer too, so a hidden course is hidden here as
+  // well. Anything else would make "hidden" mean one thing in the app and
+  // another in the panel.
+  const groups = useCourseGroups(snapshot.allCourses, now);
 
   const horizon = now.getTime() + PANEL_DAYS * 86_400_000;
-  const due = snapshot.tasks.filter(
+  const visibleTasks = snapshot.tasks.filter((task) => !groups.isCourseHidden(task.courseId));
+  const due = visibleTasks.filter(
     (task) => task.dueAt !== null && new Date(task.dueAt).getTime() <= horizon,
   );
 
@@ -122,7 +128,9 @@ export default function App() {
                             <span className="block truncate text-xs font-medium">{task.title}</span>
                             <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                               <CourseDot color={courseColor(task.courseId)} />
-                              {task.courseCode || task.courseName}
+                              <span className="font-semibold text-zinc-600 dark:text-zinc-300">
+                                {task.courseCode || task.courseName}
+                              </span>
                               {task.pointsPossible !== null && ` · ${task.pointsPossible} pts`}
                             </span>
                           </span>
@@ -174,7 +182,7 @@ export default function App() {
               )}
             </section>
 
-            {snapshot.tasks.some((task) => {
+            {visibleTasks.some((task) => {
               const status = taskStatus(task, now);
               return status === "overdue" || status === "missing";
             }) && (
@@ -182,7 +190,7 @@ export default function App() {
                 <AlertIcon className="mt-px size-3.5" />
                 <span>
                   {(() => {
-                    const late = snapshot.tasks.filter((task) => {
+                    const late = visibleTasks.filter((task) => {
                       const s = taskStatus(task, now);
                       return s === "overdue" || s === "missing";
                     });

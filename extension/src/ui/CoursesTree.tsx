@@ -30,7 +30,9 @@ import type {
 import {
   ChevronIcon,
   DownloadIcon,
+  EyeOffIcon,
   FolderIcon,
+  GripIcon,
   ModuleItemIcon,
 } from "./icons";
 import { Button, CourseDot, EmptyState, NewBadge, OpenInCanvas } from "./primitives";
@@ -83,7 +85,8 @@ function ItemRow({
         <ModuleItemIcon type={item.type} className="size-[15px]" />
       </span>
 
-      <span className="min-w-0 flex-1 truncate text-xs text-zinc-800 dark:text-zinc-200">
+      {/* Item: the quietest level. Regular weight, secondary colour. */}
+      <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-700 dark:text-zinc-300">
         {item.title}
       </span>
 
@@ -152,8 +155,12 @@ function ModuleBlock({
           <span className={`text-zinc-400 transition-transform ${expanded ? "rotate-90" : ""}`}>
             <ChevronIcon className="size-3.5" />
           </span>
-          {/* The instructor's own module name, verbatim. */}
-          <span className="truncate text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+          {/*
+            Module: the middle level. The instructor's own name, verbatim.
+            13px/600 against the course's 15px/700 and the item's 12.5px/400 —
+            three distinct steps, so depth reads without indentation alone.
+          */}
+          <span className="truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">
             {module.name}
           </span>
           <span className="shrink-0 text-[11px] text-zinc-400">{module.itemCount}</span>
@@ -187,7 +194,7 @@ function ModuleBlock({
               */}
               {section.header && (
                 <h4
-                  className="mt-1 mb-0.5 text-[11px] font-semibold uppercase tracking-[0.03em] text-zinc-500 dark:text-zinc-400"
+                  className="mt-1.5 mb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.045em] text-zinc-500 dark:text-zinc-400"
                   style={{ paddingLeft: `${22 + section.header.indent * 14}px` }}
                 >
                   {section.header.title}
@@ -311,14 +318,31 @@ function FolderBlock({
 // Course card
 // --------------------------------------------------------------------------
 
+export interface CourseBlockChrome {
+  /** Drag handlers, when the list is reorderable. */
+  drag?: {
+    onDragStart: () => void;
+    onDragOver: (event: React.DragEvent) => void;
+    onDrop: () => void;
+    onDragEnd: () => void;
+    /** Keyboard equivalent, because drag alone is not accessible. */
+    onMove: (direction: -1 | 1) => void;
+    isDragging: boolean;
+    isTarget: boolean;
+    position: string;
+  };
+  onHide?: () => void;
+}
+
 export function CourseBlock({
-  course, content, callbacks, expandedAll,
+  course, content, callbacks, expandedAll, chrome: courseChrome,
 }: {
   course: Course;
   content: CourseContent | undefined;
   callbacks: TreeCallbacks;
   /** Null means "respect local state"; true/false force open or closed. */
   expandedAll: boolean | null;
+  chrome?: CourseBlockChrome;
 }) {
   const [openLocal, setOpenLocal] = useState(false);
   const [openModules, setOpenModules] = useState<Record<number, boolean>>({});
@@ -332,9 +356,41 @@ export function CourseBlock({
     : content.shape === "files" ? "no modules · Files tab"
     : "no material";
 
+  const drag = courseChrome?.drag;
+
   return (
-    <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-center gap-2.5 px-3 py-2.5">
+    <section
+      draggable={drag !== undefined}
+      onDragStart={drag?.onDragStart}
+      onDragOver={drag?.onDragOver}
+      onDrop={drag?.onDrop}
+      onDragEnd={drag?.onDragEnd}
+      className={`overflow-hidden rounded-lg border bg-white transition-[opacity,box-shadow] dark:bg-zinc-900 ${
+        drag?.isDragging ? "opacity-40" : ""
+      } ${
+        drag?.isTarget
+          ? "border-indigo-400 shadow-[0_0_0_1px_var(--color-indigo-400)] dark:border-indigo-500"
+          : "border-zinc-200 dark:border-zinc-800"
+      }`}
+    >
+      <div className="group/head flex items-center gap-2 px-3 py-2.5">
+        {drag && (
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Reorder ${course.name}. ${drag.position}. Use arrow up and down.`}
+            title="Drag to reorder, or focus and use ↑ / ↓"
+            onKeyDown={(event) => {
+              // Keyboard reordering is not a nicety: a drag-only list is
+              // unusable without a pointer.
+              if (event.key === "ArrowUp") { event.preventDefault(); drag.onMove(-1); }
+              if (event.key === "ArrowDown") { event.preventDefault(); drag.onMove(1); }
+            }}
+            className="cursor-grab rounded p-0.5 text-zinc-300 opacity-0 transition-opacity hover:text-zinc-500 focus:opacity-100 focus:outline-2 focus:outline-indigo-500 group-hover/head:opacity-100 dark:text-zinc-600 dark:hover:text-zinc-400"
+          >
+            <GripIcon className="size-4" />
+          </span>
+        )}
         <button
           type="button"
           onClick={() => setOpenLocal(!open)}
@@ -345,9 +401,17 @@ export function CourseBlock({
             <ChevronIcon className="size-3.5" />
           </span>
           <CourseDot color={courseColor(course.id)} />
-          <span className="truncate text-[13px] font-semibold">{course.name}</span>
+          {/*
+            Course: the loudest level. 15px/700 with tight tracking, so the eye
+            lands on it first in a page of three nested lists.
+          */}
+          <span className="truncate text-[15px] font-bold tracking-[-0.012em]">
+            {course.name}
+          </span>
           {course.courseCode && (
-            <span className="shrink-0 text-[11px] text-zinc-400">{course.courseCode}</span>
+            <span className="shrink-0 text-[11px] font-medium text-zinc-400">
+              {course.courseCode}
+            </span>
           )}
         </button>
 
@@ -355,6 +419,11 @@ export function CourseBlock({
           {shapeLabel}{allFiles.length > 0 && ` · ${allFiles.length} files`}
         </span>
         <OpenInCanvas href={course.htmlUrl} />
+        {courseChrome?.onHide && (
+          <Button variant="ghost" title={`Hide ${course.name}`} onClick={courseChrome.onHide}>
+            <EyeOffIcon className="size-[14px]" />
+          </Button>
+        )}
         {allFiles.length > 0 && (
           <Button
             disabled={callbacks.busy}

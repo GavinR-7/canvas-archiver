@@ -30,14 +30,17 @@ function TaskRow({ task, now }: { task: Task; now: Date }) {
 
       <div className="min-w-0 flex-1">
         <a href={task.htmlUrl} target="_blank" rel="noreferrer"
-           className="text-[13px] font-medium hover:underline">
+           className="text-[13.5px] font-medium hover:underline">
           {task.title}
         </a>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
           {/* The dot needs only the id; the label is already denormalised onto
               the task, so no course lookup is required here. */}
           <CourseDot color={courseColor(task.courseId)} />
-          <span>{task.courseCode || task.courseName}</span>
+          {/* The course reads a step louder than the rest of the meta line. */}
+          <span className="font-semibold text-zinc-600 dark:text-zinc-300">
+            {task.courseCode || task.courseName}
+          </span>
           <span className="capitalize">{task.kind}</span>
           {task.pointsPossible !== null && <span>{task.pointsPossible} pts</span>}
         </p>

@@ -10,7 +10,7 @@
  * belongs here and not in the side panel.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
 import { sendMessage } from "@/src/lib/messages";
 import { clearSnapshot } from "@/src/lib/storage";
@@ -77,7 +77,17 @@ export default function App() {
     void sendMessage({ type: "MARK_LOOKED" }).catch(() => {});
   }, []);
 
-  const attention = snapshot.tasks.filter((task) => {
+  /**
+   * Hiding a course hides its work everywhere, not just in the course list.
+   * A hidden course that still contributed items to Today would make "hidden"
+   * mean two different things in two places.
+   */
+  const tasks = useMemo(
+    () => snapshot.tasks.filter((task) => !groups.isCourseHidden(task.courseId)),
+    [snapshot.tasks, groups],
+  );
+
+  const attention = tasks.filter((task) => {
     const status = taskStatus(task, now);
     return status === "overdue" || status === "missing" || status === "due-soon";
   }).length;
@@ -163,7 +173,7 @@ export default function App() {
             {loading ? (
               <Spinner label="Loading your courses…" />
             ) : page === "today" ? (
-              <TodayView tasks={snapshot.tasks} now={now} />
+              <TodayView tasks={tasks} now={now} />
             ) : page === "courses" ? (
               <CoursesView snapshot={snapshot} groups={groups} downloads={downloads} isNew={isNew} />
             ) : page === "calendar" ? (

@@ -89,6 +89,7 @@ export function useDownloadJob(): {
   busy: boolean;
   start: (request: Extract<Parameters<typeof sendMessage>[0], { type: "START_DOWNLOAD" }>) => void;
   cancel: () => void;
+  dismiss: () => void;
 } {
   const [job, setJob] = useState<DownloadJob | null>(null);
 
@@ -131,5 +132,10 @@ export function useDownloadJob(): {
     void sendMessage({ type: "CANCEL_DOWNLOAD" }).then(() => void poll());
   }, [poll]);
 
-  return { job, busy: running, start, cancel };
+  const dismiss = useCallback(() => {
+    setJob(null);
+    void sendMessage({ type: "DISMISS_DOWNLOAD" }).catch(() => {});
+  }, []);
+
+  return { job, busy: running, start, cancel, dismiss };
 }

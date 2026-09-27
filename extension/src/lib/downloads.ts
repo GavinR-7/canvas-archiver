@@ -78,6 +78,17 @@ export async function cancelJob(): Promise<void> {
 }
 
 /**
+ * Forget the job record, which is what dismissing the panel does.
+ *
+ * Distinct from cancelling: cancel stops work in progress, dismiss clears a
+ * finished result. Failures are only ever removed this way — they persist until
+ * the user has acknowledged them, rather than disappearing on a timer.
+ */
+export async function dismissJob(): Promise<void> {
+  await writeJob(null);
+}
+
+/**
  * Build a Downloads-relative path.
  *
  * `chrome.downloads` requires a relative path and rejects absolute paths or any

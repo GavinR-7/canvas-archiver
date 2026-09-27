@@ -95,6 +95,15 @@ export const AlertIcon = (p: IconProps) => (
 export const MegaphoneIcon = (p: IconProps) => (
   <Svg {...p}><path d="m3 11 18-8-4 18-6-6-4 2z" /><path d="M11 15v5l3-3" /></Svg>
 );
+export const GripIcon = (p: IconProps) => (
+  <Svg {...p}><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></Svg>
+);
+export const EyeOffIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M10.7 5.1A9 9 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1" /><path d="M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9 9 0 0 0 4.3-1" /><path d="m2 2 20 20" /></Svg>
+);
+export const CloseIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M18 6 6 18M6 6l12 12" /></Svg>
+);
 export const ExpandIcon = (p: IconProps) => (
   <Svg {...p}><path d="M7 10l5 5 5-5" /></Svg>
 );

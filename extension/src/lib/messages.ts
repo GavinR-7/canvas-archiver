@@ -82,7 +82,9 @@ export type Request =
       items: { fileId: number; title: string }[];
     }
   | { type: "GET_DOWNLOAD_JOB" }
-  | { type: "CANCEL_DOWNLOAD" };
+  | { type: "CANCEL_DOWNLOAD" }
+  /** Clear a finished job record. Cancel stops work; dismiss clears a result. */
+  | { type: "DISMISS_DOWNLOAD" };
 
 /** The reply type for each request. */
 export type ReplyFor<T extends Request> = T extends
@@ -91,7 +93,10 @@ export type ReplyFor<T extends Request> = T extends
   ? Snapshot
   : T extends { type: "GET_DOWNLOAD_JOB" } | { type: "START_DOWNLOAD" }
     ? DownloadJob | null
-    : T extends { type: "MARK_LOOKED" } | { type: "CANCEL_DOWNLOAD" }
+    : T extends
+        | { type: "MARK_LOOKED" }
+        | { type: "CANCEL_DOWNLOAD" }
+        | { type: "DISMISS_DOWNLOAD" }
       ? { ok: true }
       : never;
 

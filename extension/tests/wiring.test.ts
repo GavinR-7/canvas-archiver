@@ -88,3 +88,35 @@ describe("course list wiring", () => {
     expect(anyViewToggles, "no view exposes the show-other-terms toggle").toBe(true);
   });
 });
+
+/**
+ * Hiding a course must hide its work everywhere.
+ *
+ * The failure this guards against is subtle: a course list that respects the
+ * overlay while Today and the side panel quietly go on listing that course's
+ * assignments, so "hidden" means two different things in two places. Both task
+ * surfaces have to consult `isCourseHidden`.
+ */
+describe("hidden courses are hidden everywhere", () => {
+  const TASK_SURFACES = [
+    join(ENTRYPOINTS, "app", "App.tsx"),
+    join(ENTRYPOINTS, "sidepanel", "App.tsx"),
+  ];
+
+  it.each(TASK_SURFACES.map((p) => [p.split("/").slice(-2).join("/"), p]))(
+    "%s filters tasks through isCourseHidden",
+    (_label, path) => {
+      const source = readFileSync(path, "utf8");
+      expect(
+        source.includes("isCourseHidden"),
+        `${path} renders tasks but never consults isCourseHidden, so a hidden ` +
+          `course would still show its assignments here.`,
+      ).toBe(true);
+    },
+  );
+
+  it("does not pass the unfiltered task list straight to a view", () => {
+    const source = readFileSync(join(ENTRYPOINTS, "app", "App.tsx"), "utf8");
+    expect(source).not.toMatch(/tasks=\{snapshot\.tasks\}/);
+  });
+});
