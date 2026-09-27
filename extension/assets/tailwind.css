@@ -1,11 +1,31 @@
 @import "tailwindcss";
 
 /*
- * Extension surfaces render inside Chrome's own chrome, so they follow the
- * browser's colour scheme rather than imposing one.
+ * `dark:` keys off a `data-theme` attribute rather than `prefers-color-scheme`.
+ *
+ * Tailwind's default dark variant reads the media query directly, which makes a
+ * manual override impossible — the OS always wins. Routing it through an
+ * attribute lets `useTheme` set the attribute *from* the media query when the
+ * preference is "system", and set it outright when the user picks a side.
  */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @layer base {
-  :root {
+  html {
+    /* Keeps form controls and scrollbars in step with the chosen theme. */
     color-scheme: light dark;
   }
+  html[data-theme="light"] { color-scheme: light; }
+  html[data-theme="dark"]  { color-scheme: dark; }
+
+  body {
+    /* Segoe UI Variable on Windows reads close to Inter at these sizes and
+       ships nothing extra, which matters for an offline-capable extension. */
+    font-family: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui,
+                 -apple-system, Inter, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Times and counts align in columns. In a due-date list that is not cosmetic. */
+  .tnum { font-variant-numeric: tabular-nums; }
 }

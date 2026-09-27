@@ -462,3 +462,128 @@ scheduling fields (`dueAt`, `unlockAt`, `lockAt`, `pointsPossible`,
 `TaskStatus` is **derived, not stored**, because the answer depends on the
 current time: an unsubmitted task only becomes "overdue" once its due date has
 passed. It is recomputed on read.
+
+
+---
+
+## Milestone 2 — the app shell and the Courses tree
+
+### Side panel, not a popup
+
+A popup's JavaScript context is destroyed the moment it loses focus, so it
+cannot sit open beside Canvas while you work. `chrome.sidePanel` persists until
+dismissed. Making the toolbar icon open it requires
+`sidePanel.setPanelBehavior({ openPanelOnActionClick: true })` **and** the
+absence of `action.default_popup` — a declared popup wins over the panel, so the
+popup entrypoint was deleted rather than left in place.
+
+The panel deliberately does **not** advance the "last looked" marker. It exists
+to answer *what changed?*, and a panel that cleared its own list on render would
+erase the reason you opened it. Only opening the full app marks things seen.
+
+### Mirroring the Modules page
+
+The rule is that the tree shows what Canvas shows, with no interpretation.
+
+Canvas returns a module's rows as a **flat list**. A SubHeader like
+`"Lecture Slides:"` is simply another row; the grouping everyone sees on the
+Modules page is implied by order alone. `structure.groupModuleItems` reconstructs
+it: a new section opens at each SubHeader, rows before the first go in an unnamed
+leading section, and `position` is obeyed rather than array order — Canvas does
+not promise the array is sorted.
+
+Three decisions inside that function are worth stating:
+
+- **An empty SubHeader is kept.** `"Lecture Slides:"` with nothing under it means
+  the slides are not posted yet. Tidying it away would delete information.
+- **A leading SubHeader produces no blank section above it.**
+- **Nothing is re-bucketed by name.** One course arranges modules by week, another
+  by topic (`Course Notes`, `Lecture Slides`, `Texts`, `Discussions`). Any
+  week-detection heuristic that suited the first would misrepresent the second,
+  and `sortModules` orders by `position` so `"Week 10"` cannot sort before
+  `"Week 2"` the way a name sort would.
+
+`include[]=content_details` is requested alongside `include[]=items`, which is
+what supplies file sizes and posted dates. Canvas **omits the inline `items`
+array for modules with many rows**, expecting a follow-up request to `items_url`;
+`fetchCourseModules` handles that per module rather than silently rendering an
+empty week.
+
+### The Files fallback
+
+Modules first, because they are what the instructor curated — named, ordered,
+with assignments and links alongside the files. The Files tab is the same
+material without that structure, so it is used only when a course has no modules
+at all. `shape` records which was used and the UI says so, rather than
+presenting two different things identically.
+
+Folders whose parent is missing from the payload — permissions can hide an
+intermediate folder — are attached to the root instead of dropped, so their files
+stay reachable.
+
+### Downloads
+
+The concrete form of D15. `chrome.downloads.download()` receives a freshly
+fetched signed URL and the browser performs the transfer. Three consequences:
+
+- No `host_permissions` entry for the CDN. Canvas file URLs redirect to signed
+  storage on an unrelated host; `fetch` would be CORS-blocked and would need the
+  permission widened.
+- The signed URL is fetched at the moment of use and never stored. Its query
+  string is a bearer credential.
+- A 300 MB recording streams to disk without this extension buffering it.
+
+Paths are `Downloads/Canvas/<term>/<course>/<module>/<file>`, and every segment is
+sanitised individually. `chrome.downloads` rejects an absolute path or any `..`
+component outright, and Windows rejects a component ending in a dot or space —
+so a module genuinely named `"Week 4 — Serial I/O"` is flattened to one folder
+rather than nesting, and leading dots are stripped so a traversal-shaped name
+cannot survive. Tests cover both.
+
+Job state lives in `chrome.storage.local`, not a module variable, because the
+service worker is killed when idle and a long download outlives it. The UI polls
+that record, so a restarted worker resumes reporting instead of losing the job.
+
+### Background refresh
+
+`chrome.alarms`, not `setTimeout`. A timer dies with the service worker, which is
+killed after ~30 seconds idle, so a 30-minute `setTimeout` would never fire.
+Alarms are owned by the browser and wake the worker when due. This is actionable
+only because the auth spike proved a background fetch authenticates without an
+open Canvas tab.
+
+Course *content* is fetched for the current term only — pulling modules for every
+course Canvas still calls active would mean dozens of requests for material from
+years ago — and sequentially rather than in parallel, which is the polite thing
+to do to a shared university service.
+
+### Permissions, and why each is needed
+
+| Permission | Why |
+| --- | --- |
+| `storage` | Cached snapshot, theme and term preferences, download job state. `localStorage` is unavailable: the service worker has no DOM. |
+| `sidePanel` | Required for `setPanelBehavior`. Without it the action can only open a popup. |
+| `downloads` | Required for `downloads.download()`, which is what keeps file bytes out of extension code. |
+| `alarms` | The only scheduler that survives the service worker being shut down. |
+
+Absent on purpose: no `tabs` (opening our own page needs no permission), no
+`scripting`, no `webRequest`, no `<all_urls>`. Host access is still one origin.
+
+### Light and dark
+
+Tailwind's default `dark:` variant reads `prefers-color-scheme` directly, which
+makes a manual override impossible — the OS always wins. A custom variant keyed
+to `data-theme` on `<html>` lets `useTheme` set the attribute *from* the media
+query while the preference is "system", and set it outright when the user picks a
+side. The media listener is attached only while following the system, so an
+override is not undone by the OS changing underneath it.
+
+### Where the personal layer will attach
+
+`types/overlay.ts` defines it and `applyOverlay` implements hide / rename /
+reorder, but no editing UI exists yet. Three properties of the Canvas layer make
+it possible, and all three are already true: every entity has a stable
+namespaced key (`entityKey.module(88213)`), Canvas data is replaced wholesale on
+refresh rather than mutated, and ordering is explicit in `position` rather than
+implied by array order. Retrofitting an overlay onto data flattened for display
+is the expensive version of this work, which is why the seam exists now.

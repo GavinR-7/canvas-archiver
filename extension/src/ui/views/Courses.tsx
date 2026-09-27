@@ -1,0 +1,229 @@
+/**
+ * Courses — the tree, search, and bulk download.
+ */
+
+import { useMemo, useState } from "react";
+import { searchMaterials } from "@/src/canvas/search";
+import { formatBytes } from "@/src/lib/format";
+import { formatDay } from "@/src/lib/time";
+import type { Course } from "@/src/types/canvas";
+import type { Snapshot } from "@/src/lib/messages";
+import { CourseBlock, courseColor, type TreeCallbacks } from "../CoursesTree";
+import {
+  CollapseIcon, DownloadIcon, ExpandIcon, ModuleItemIcon, SearchIcon,
+} from "../icons";
+import { Button, CourseDot, EmptyState, OpenInCanvas, SectionLabel } from "../primitives";
+import type { useCourseGroups } from "../useCourseGroups";
+import type { useDownloadJob } from "../useSnapshot";
+
+/**
+ * Progress panel.
+ *
+ * The destination is shown rather than left to be discovered. Files land in a
+ * folder the user did not choose, and finding out where afterwards is worse
+ * than being told up front.
+ */
+function DownloadPanel({
+  job, onCancel,
+}: {
+  job: NonNullable<ReturnType<typeof useDownloadJob>["job"]>;
+  onCancel: () => void;
+}) {
+  const pct = job.total === 0 ? 0 : Math.round((job.completed / job.total) * 100);
+  const running = job.state === "running";
+
+  return (
+    <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/60">
+      <div className="flex items-center gap-2 text-xs">
+        <DownloadIcon className="size-4 text-indigo-500" />
+        <span className="font-medium">
+          {running ? "Downloading" : job.state === "cancelled" ? "Cancelled" : "Finished"}
+          {" — "}{job.label}
+        </span>
+        <span className="ml-auto tabular-nums text-zinc-500">
+          {job.completed} of {job.total}
+        </span>
+        {running && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
+      </div>
+
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+        <div className="h-full rounded-full bg-indigo-500 transition-[width]" style={{ width: `${pct}%` }} />
+      </div>
+
+      {job.failures.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {job.failures.slice(0, 4).map((failure) => (
+            <li key={failure.name} className="text-[11px] text-red-600 dark:text-red-400">
+              {failure.name} — {failure.reason}
+            </li>
+          ))}
+          {job.failures.length > 4 && (
+            <li className="text-[11px] text-zinc-500">
+              …and {job.failures.length - 4} more
+            </li>
+          )}
+        </ul>
+      )}
+
+      {job.destination && (
+        <p className="mt-2 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+          {job.destination}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function CoursesView({
+  snapshot, groups, downloads, isNew,
+}: {
+  snapshot: Snapshot;
+  groups: ReturnType<typeof useCourseGroups>;
+  downloads: ReturnType<typeof useDownloadJob>;
+  isNew: (at: string | null) => boolean;
+}) {
+  const [query, setQuery] = useState("");
+  /** Null means each course keeps its own state; true/false forces all. */
+  const [expandAll, setExpandAll] = useState<boolean | null>(null);
+
+  const results = useMemo(
+    () => searchMaterials(groups.current, snapshot.content, query),
+    [groups.current, snapshot.content, query],
+  );
+
+  const termOf = (course: Course) => course.term.code;
+
+  const callbacks: TreeCallbacks = {
+    busy: downloads.busy,
+    isNew,
+    onDownloadFile: (file, course, module) =>
+      downloads.start({
+        type: "START_DOWNLOAD",
+        label: file.title,
+        term: termOf(course),
+        course: course.courseCode || course.name,
+        module,
+        items: [file],
+      }),
+    onDownloadMany: (items, course, module, label) =>
+      downloads.start({
+        type: "START_DOWNLOAD",
+        label,
+        term: termOf(course),
+        course: course.courseCode || course.name,
+        module,
+        items,
+      }),
+  };
+
+  const searching = query.trim().length >= 2;
+
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search all materials in current courses…"
+            className="h-8 w-full rounded-md border border-zinc-300 bg-white pl-8 pr-2 text-xs outline-none placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+          />
+        </div>
+        <Button variant="ghost" onClick={() => setExpandAll(true)}>
+          <ExpandIcon className="size-[14px]" /> Expand all
+        </Button>
+        <Button variant="ghost" onClick={() => setExpandAll(false)}>
+          <CollapseIcon className="size-[14px]" /> Collapse all
+        </Button>
+      </div>
+
+      {downloads.job && <DownloadPanel job={downloads.job} onCancel={downloads.cancel} />}
+
+      {searching ? (
+        <div className="mt-4">
+          <SectionLabel right={<span className="text-[11px] text-zinc-400">{results.length}</span>}>
+            Results for “{query.trim()}”
+          </SectionLabel>
+
+          {results.length === 0 ? (
+            <EmptyState>Nothing matches. Only current-term courses are searched.</EmptyState>
+          ) : (
+            <ul className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+              {results.map((hit) => (
+                <li key={hit.key}
+                    className="group flex items-center gap-2.5 border-b border-zinc-200 px-3 py-2 last:border-0 dark:border-zinc-800">
+                  <span className="text-zinc-400"><ModuleItemIcon type={hit.kind} className="size-[15px]" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{hit.title}</p>
+                    <p className="flex items-center gap-1.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <CourseDot color={courseColor(hit.courseId)} />
+                      {hit.courseCode} · {hit.context}
+                    </p>
+                  </div>
+                  {hit.postedAt && (
+                    <span className="hidden shrink-0 text-[11px] tabular-nums text-zinc-400 sm:inline">
+                      {formatDay(hit.postedAt)}
+                    </span>
+                  )}
+                  {hit.size !== null && (
+                    <span className="w-16 shrink-0 text-right text-[11px] tabular-nums text-zinc-400">
+                      {formatBytes(hit.size)}
+                    </span>
+                  )}
+                  <OpenInCanvas href={hit.htmlUrl} label={hit.fileId ? "Preview" : "Open"} />
+                  {hit.fileId !== null && (
+                    <Button
+                      variant="ghost"
+                      disabled={downloads.busy}
+                      title={`Download ${hit.title}`}
+                      onClick={() => {
+                        const course = groups.current.find((c) => c.id === hit.courseId);
+                        if (course) {
+                          callbacks.onDownloadFile(
+                            { fileId: hit.fileId as number, title: hit.title }, course, null,
+                          );
+                        }
+                      }}
+                    >
+                      <DownloadIcon className="size-[14px]" />
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="mt-4 space-y-2">
+          {groups.visible.length === 0 ? (
+            <EmptyState>No courses found.</EmptyState>
+          ) : (
+            groups.visible.map((course) => (
+              <CourseBlock
+                key={course.id}
+                course={course}
+                content={snapshot.content[String(course.id)]}
+                callbacks={callbacks}
+                expandedAll={expandAll}
+              />
+            ))
+          )}
+
+          {groups.other.length > 0 && (
+            <button
+              type="button"
+              onClick={() => groups.setShowOther(!groups.showOther)}
+              className="w-full rounded-md px-2 py-2 text-left text-xs text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            >
+              {groups.showOther
+                ? `Hide ${groups.other.length} from past terms`
+                : `Show ${groups.other.length} from past terms`}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

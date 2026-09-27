@@ -27,7 +27,10 @@ function filesUnder(dir: string, ext: string): string[] {
   return out;
 }
 
-const views = filesUnder(ENTRYPOINTS, ".tsx");
+// Both trees: the entrypoint shells and the view components they render.
+// Scanning only `entrypoints/` let this pass vacuously once the views moved
+// into src/ui/views — the exact blind spot these tests exist to close.
+const views = [...filesUnder(ENTRYPOINTS, ".tsx"), ...filesUnder(UI_DIR, ".tsx")];
 
 describe("course list wiring", () => {
   it("finds the view files at all", () => {

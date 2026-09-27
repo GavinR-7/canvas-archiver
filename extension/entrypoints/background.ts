@@ -4,39 +4,53 @@
  * Three properties of MV3 shape everything here:
  *
  * 1. **It is terminated when idle** (~30s) and restarted on the next event.
- *    Module-level variables do not survive that, so anything worth keeping
- *    goes to `chrome.storage`. The one module-level value below is an
- *    in-flight promise used purely to deduplicate concurrent refreshes within
- *    a single worker lifetime; losing it is harmless.
+ *    Module-level variables do not survive that, so anything worth keeping goes
+ *    to `chrome.storage`. The one module-level value below is an in-flight
+ *    promise used purely to collapse concurrent refreshes within a single
+ *    worker lifetime; losing it is harmless.
  * 2. **It has no DOM.** No `window`, no `document`, no `localStorage`.
  * 3. **Its origin is `chrome-extension://`**, so every Canvas call is
- *    cross-origin — which is why `credentials: "include"` and
- *    `host_permissions` both matter. See `src/canvas/client.ts`.
+ *    cross-origin — which is why `credentials: "include"` and `host_permissions`
+ *    both matter. The auth spike confirmed this works; see
+ *    `ARCHITECTURE.md § The auth spike`.
  *
- * It owns all fetching, rather than the popup doing it, because a popup's
- * JavaScript context is destroyed the moment it closes — taking any in-flight
- * request with it. Work started here survives the popup being dismissed.
+ * It owns all fetching, because a popup or panel's JavaScript context is
+ * destroyed the moment it closes, taking any in-flight request with it.
  */
 
-import { fetchActiveCourses, fetchUpcomingTasks, fetchUser } from "@/src/canvas/api";
+import {
+  fetchActiveCourses,
+  fetchAnnouncements,
+  fetchCourseContent,
+  fetchUpcomingTasks,
+  fetchUser,
+} from "@/src/canvas/api";
 import { CanvasError, SessionExpiredError } from "@/src/canvas/errors";
+import { groupCoursesByTerm } from "@/src/canvas/terms";
+import { cancelJob, readJob, runDownloadJob } from "@/src/lib/downloads";
 import {
   EMPTY_SNAPSHOT,
   type Request,
   type Snapshot,
   type SnapshotError,
 } from "@/src/lib/messages";
+import { getLastLooked, markLooked } from "@/src/lib/seen";
 import { loadSnapshot, saveSnapshot } from "@/src/lib/storage";
+import type { CourseContent } from "@/src/types/canvas";
 
-/** Cached data older than this is refreshed on open. */
+/** Cached data older than this is refreshed when a surface opens. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
+/** Background refresh cadence. Also the alarm's name. */
+const REFRESH_ALARM = "canvas-archiver-refresh";
+const REFRESH_PERIOD_MINUTES = 30;
+
 /**
- * Deduplicates concurrent refreshes.
+ * Collapses concurrent refreshes.
  *
- * Opening the popup and the Upcoming page together would otherwise fire two
+ * Opening the side panel and the app together would otherwise fire two
  * identical sets of Canvas requests. Not persisted — it only needs to hold for
- * as long as one worker lifetime.
+ * one worker lifetime.
  */
 let inFlight: Promise<Snapshot> | null = null;
 
@@ -58,20 +72,47 @@ function describeError(error: unknown): SnapshotError {
   return { kind: "other", message: String(error) };
 }
 
-/** Fetch everything from Canvas and cache it. */
+/**
+ * Fetch everything and cache it.
+ *
+ * Course *content* is fetched only for the current term. Pulling modules for
+ * every course Canvas still calls active would mean dozens of requests for
+ * material from years ago, and the current-term filter already decides which
+ * courses anyone will look at.
+ */
 async function refresh(): Promise<Snapshot> {
   const previous = await loadSnapshot();
 
   try {
-    // Courses first: tasks are labelled with their course name, so the lookup
-    // has to exist before planner items are normalised.
-    const [user, courses] = await Promise.all([fetchUser(), fetchActiveCourses()]);
-    const tasks = await fetchUpcomingTasks(courses);
+    const [user, allCourses] = await Promise.all([fetchUser(), fetchActiveCourses()]);
+    const { current } = groupCoursesByTerm(allCourses, new Date());
+
+    // Tasks need the full course list to label themselves; content and
+    // announcements only concern the current term.
+    const [tasks, announcements] = await Promise.all([
+      fetchUpcomingTasks(allCourses),
+      fetchAnnouncements(current),
+    ]);
+
+    const content: Record<string, CourseContent> = {};
+    // Sequential on purpose. Each course is several requests, and the polite
+    // thing on a shared university service is not to open twenty at once.
+    for (const course of current) {
+      try {
+        content[String(course.id)] = await fetchCourseContent(course.id);
+      } catch (error) {
+        // One unreadable course must not cost the other three.
+        console.warn("[canvas-archiver] content failed for", course.id, error);
+      }
+    }
 
     const snapshot: Snapshot = {
       user,
-      allCourses: courses,
+      allCourses,
       tasks,
+      content,
+      announcements,
+      lastLookedAt: await getLastLooked(),
       fetchedAt: new Date().toISOString(),
       error: null,
     };
@@ -101,7 +142,10 @@ async function getSnapshot(): Promise<Snapshot> {
 
   if (cached.fetchedAt && !cached.error) {
     const age = Date.now() - new Date(cached.fetchedAt).getTime();
-    if (age < STALE_AFTER_MS) return cached;
+    if (age < STALE_AFTER_MS) {
+      // `lastLookedAt` changes without a refetch, so it is read fresh.
+      return { ...cached, lastLookedAt: await getLastLooked() };
+    }
   }
 
   return refreshOnce();
@@ -109,28 +153,84 @@ async function getSnapshot(): Promise<Snapshot> {
 
 export default defineBackground(() => {
   /**
+   * Clicking the toolbar icon opens the side panel rather than a popup.
+   *
+   * This is the entire reason the `sidePanel` permission is requested. Without
+   * it the action can only show a popup, which is destroyed on every blur — no
+   * use for a panel meant to stay open beside Canvas.
+   */
+  chrome.sidePanel
+    ?.setPanelBehavior({ openPanelOnActionClick: true })
+    .catch((error: unknown) => console.warn("[canvas-archiver] side panel", error));
+
+  /**
+   * Background refresh.
+   *
+   * `chrome.alarms`, not `setTimeout`: a timer dies with the service worker,
+   * which is killed after ~30 seconds idle, so a `setTimeout` of 30 minutes
+   * would never fire. Alarms are owned by the browser and survive that, waking
+   * the worker when they come due.
+   */
+  chrome.runtime.onInstalled.addListener(() => {
+    void chrome.alarms.create(REFRESH_ALARM, {
+      periodInMinutes: REFRESH_PERIOD_MINUTES,
+      delayInMinutes: 1,
+    });
+  });
+  chrome.runtime.onStartup.addListener(() => {
+    void chrome.alarms.create(REFRESH_ALARM, {
+      periodInMinutes: REFRESH_PERIOD_MINUTES,
+    });
+  });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === REFRESH_ALARM) void refreshOnce();
+  });
+
+  /**
    * The message bus.
    *
-   * `return true` keeps the channel open for the async `sendResponse`.
-   * Omitting it is the single most common MV3 bug, and it fails *silently* —
-   * the sender's promise resolves to `undefined` with no error logged in
-   * either console.
+   * `return true` keeps the channel open for the async `sendResponse`. Omitting
+   * it is the single most common MV3 bug, and it fails *silently* — the sender's
+   * promise resolves to `undefined` with no error in either console.
    */
   chrome.runtime.onMessage.addListener((message: Request, _sender, sendResponse) => {
-    const handler =
-      message?.type === "REFRESH"
-        ? refreshOnce
-        : message?.type === "GET_SNAPSHOT"
-          ? getSnapshot
-          : null;
+    const handle = async (): Promise<unknown> => {
+      switch (message?.type) {
+        case "GET_SNAPSHOT":
+          return getSnapshot();
+        case "REFRESH":
+          return refreshOnce();
+        case "MARK_LOOKED":
+          await markLooked();
+          return { ok: true };
+        case "GET_DOWNLOAD_JOB":
+          return readJob();
+        case "CANCEL_DOWNLOAD":
+          await cancelJob();
+          return { ok: true };
+        case "START_DOWNLOAD":
+          return runDownloadJob(
+            message.label,
+            { term: message.term, course: message.course, module: message.module },
+            message.items,
+          );
+        default:
+          return undefined;
+      }
+    };
 
-    if (!handler) return false;
+    if (!message?.type) return false;
 
-    handler()
+    handle()
       .then(sendResponse)
       .catch((error: unknown) => {
         // A handler must always reply. A silent failure here would hang the UI.
-        sendResponse({ ...EMPTY_SNAPSHOT, error: describeError(error) });
+        console.warn("[canvas-archiver] handler failed", message.type, error);
+        sendResponse(
+          message.type === "GET_SNAPSHOT" || message.type === "REFRESH"
+            ? { ...EMPTY_SNAPSHOT, error: describeError(error) }
+            : null,
+        );
       });
 
     return true;

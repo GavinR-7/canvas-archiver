@@ -191,3 +191,171 @@ export interface CanvasUser {
   shortName: string | null;
   avatarUrl: string | null;
 }
+
+// --------------------------------------------------------------------------
+// Course materials
+// --------------------------------------------------------------------------
+
+/**
+ * Canvas's `module_item` types, verbatim.
+ *
+ * Spelled as Canvas spells them so a payload can be matched without
+ * translation. `SubHeader` is the odd one out: not content at all, but a label
+ * the instructor drops in to group the rows beneath it.
+ */
+export type ModuleItemType =
+  | "File"
+  | "Page"
+  | "Assignment"
+  | "Quiz"
+  | "Discussion"
+  | "SubHeader"
+  | "ExternalUrl"
+  | "ExternalTool";
+
+/**
+ * The `content_details` payload, which is why we ask Canvas for it.
+ *
+ * Without it a file has no size and an assignment no due date, and the tree
+ * would need an extra request per row to say anything useful.
+ */
+export interface ModuleItemDetails {
+  /** Bytes. Files only, and `null` when Canvas withholds it. */
+  size: number | null;
+  /** Canvas's stored filename, which can differ from the item title. */
+  displayName: string | null;
+  /** When it was posted. This is the date the UI shows. */
+  createdAt: IsoTimestamp | null;
+  updatedAt: IsoTimestamp | null;
+  dueAt: IsoTimestamp | null;
+  unlockAt: IsoTimestamp | null;
+  lockAt: IsoTimestamp | null;
+  pointsPossible: number | null;
+  lockedForUser: boolean;
+  /** Canvas's own explanation when something is locked. Shown verbatim. */
+  lockExplanation: string | null;
+}
+
+/**
+ * One row of a Canvas module.
+ *
+ * `position` is the instructor's ordering and is obeyed, never second-guessed.
+ * `indent` is Canvas's own nesting level (0–5) and is rendered as indentation.
+ */
+export interface ModuleItem {
+  /** The module *item* id — not the id of the content it points at. */
+  id: number;
+  type: ModuleItemType;
+  title: string;
+  position: number;
+  indent: number;
+  /** The row's page in Canvas's UI. Always present. */
+  htmlUrl: string;
+  /** Id of the underlying file/page/assignment. `null` for SubHeaders. */
+  contentId: number | null;
+  /** For `Page` rows, the slug needed to fetch the body. */
+  pageUrl: string | null;
+  /** For `ExternalUrl` / `ExternalTool`, where it points. */
+  externalUrl: string | null;
+  published: boolean;
+  details: ModuleItemDetails | null;
+}
+
+/**
+ * A run of rows under one SubHeader, or the run before the first one.
+ *
+ * Canvas does not model this: a SubHeader is just another row in a flat list,
+ * and the grouping is implied by order alone. Reconstructing it is what makes
+ * the tree match what the Modules page actually shows.
+ */
+export interface ModuleSection {
+  /** The SubHeader row, or `null` for content before any SubHeader. */
+  header: ModuleItem | null;
+  items: ModuleItem[];
+}
+
+export type ModuleState = "locked" | "unlocked" | "started" | "completed" | "unknown";
+
+export interface CourseModule {
+  id: number;
+  /** Exactly as the instructor named it. No parsing, no assumptions. */
+  name: string;
+  position: number;
+  published: boolean;
+  state: ModuleState;
+  unlockAt: IsoTimestamp | null;
+  /** Rows grouped by SubHeader, in instructor order. */
+  sections: ModuleSection[];
+  /** Content rows, excluding SubHeaders. */
+  itemCount: number;
+}
+
+/**
+ * A file in a course.
+ *
+ * Note what is absent: the signed download URL. Canvas returns one on the file
+ * object and it authorises anyone holding it until it expires, so per D15 it is
+ * never cached, stored or logged. A download re-fetches the file to get a live
+ * URL at the moment it is needed. See `lib/downloads.ts`.
+ */
+export interface CourseFile {
+  id: number;
+  /** Name as Canvas displays it, which may differ from the stored filename. */
+  displayName: string;
+  filename: string;
+  contentType: string;
+  /** Bytes, or `null` when Canvas withholds it (locked files). */
+  size: number | null;
+  /** When it was posted. This is what the UI shows as the date. */
+  createdAt: IsoTimestamp | null;
+  updatedAt: IsoTimestamp | null;
+  htmlUrl: string;
+  folderId: number | null;
+  locked: boolean;
+}
+
+export interface CourseFolder {
+  id: number;
+  name: string;
+  /** Canvas's `full_name`, e.g. `"course files/lectures"`. */
+  fullName: string;
+  parentFolderId: number | null;
+}
+
+/** A node in the Files tab tree. */
+export interface FolderNode {
+  folder: CourseFolder;
+  folders: FolderNode[];
+  files: CourseFile[];
+}
+
+/** Why a part of a course could not be read. */
+export interface ContentGap {
+  feature: "modules" | "files" | "folders";
+  reason: string;
+}
+
+/**
+ * Everything renderable for one course.
+ *
+ * `shape` records which source the tree came from, because the two genuinely
+ * differ and the UI says which it is showing rather than pretending otherwise.
+ */
+export interface CourseContent {
+  courseId: number;
+  shape: "modules" | "files" | "empty";
+  modules: CourseModule[];
+  fileTree: FolderNode | null;
+  fetchedAt: IsoTimestamp;
+  /** Features that returned 403/404, so the UI can explain a gap. */
+  gaps: ContentGap[];
+}
+
+/** A course announcement, for the side panel's "new since you last looked". */
+export interface Announcement {
+  id: number;
+  courseId: number;
+  title: string;
+  htmlUrl: string;
+  postedAt: IsoTimestamp | null;
+}

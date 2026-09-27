@@ -11,12 +11,20 @@ import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
 import type {
   CanvasUser,
   Course,
+  CourseFile,
+  CourseFolder,
+  CourseModule,
   CourseWorkflowState,
   EnrollmentState,
+  ModuleItem,
+  ModuleItemDetails,
+  ModuleItemType,
+  ModuleState,
   Task,
   TaskKind,
   TaskSubmission,
 } from "@/src/types/canvas";
+import { groupModuleItems } from "./structure";
 import { resolveTerm } from "./terms";
 
 /** Canvas sends `null` as readily as it omits a key. Treat both as absent. */
@@ -218,4 +226,124 @@ export function normalizePlannerItem(
   }
 
   return task;
+}
+
+// --------------------------------------------------------------------------
+// Modules, items, files
+// --------------------------------------------------------------------------
+
+const MODULE_ITEM_TYPES = new Set<ModuleItemType>([
+  "File", "Page", "Assignment", "Quiz", "Discussion",
+  "SubHeader", "ExternalUrl", "ExternalTool",
+]);
+
+const MODULE_STATES = new Set<ModuleState>([
+  "locked", "unlocked", "started", "completed",
+]);
+
+function normalizeItemDetails(raw: unknown): ModuleItemDetails | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+
+  return {
+    size: num(d["size"]),
+    displayName: iso(d["display_name"]),
+    createdAt: iso(d["created_at"]),
+    updatedAt: iso(d["updated_at"]),
+    dueAt: iso(d["due_at"]),
+    unlockAt: iso(d["unlock_at"]),
+    lockAt: iso(d["lock_at"]),
+    pointsPossible: num(d["points_possible"]),
+    lockedForUser: bool(d["locked_for_user"]),
+    lockExplanation: iso(d["lock_explanation"]),
+  };
+}
+
+/**
+ * Convert one `module_item`.
+ *
+ * Returns `null` for a row whose type Canvas reports as something we do not
+ * know. Dropping it is better than rendering an untyped row with no action
+ * behind it — and a warning is logged so an unknown type is discoverable rather
+ * than silently invisible.
+ */
+export function normalizeModuleItem(raw: Record<string, unknown>): ModuleItem | null {
+  const id = num(raw["id"]);
+  const type = str(raw["type"]) as ModuleItemType;
+
+  if (id === null) return null;
+  if (!MODULE_ITEM_TYPES.has(type)) {
+    console.warn("[canvas-archiver] unknown module item type", str(raw["type"]));
+    return null;
+  }
+
+  return {
+    id,
+    type,
+    title: str(raw["title"], "Untitled"),
+    position: num(raw["position"]) ?? 0,
+    indent: num(raw["indent"]) ?? 0,
+    htmlUrl: absoluteUrl(raw["html_url"]),
+    contentId: num(raw["content_id"]),
+    pageUrl: iso(raw["page_url"]),
+    externalUrl: iso(raw["external_url"]),
+    // Canvas omits `published` for students entirely; an item they can see is
+    // published by definition, so absence means true here rather than false.
+    published: raw["published"] === undefined ? true : bool(raw["published"]),
+    details: normalizeItemDetails(raw["content_details"]),
+  };
+}
+
+/**
+ * Convert one module. `sections` is filled in by `structure.groupModuleItems`.
+ *
+ * `items` may be absent: Canvas omits the inline `items` array for modules with
+ * many rows, expecting a follow-up request to `items_url`. That is handled in
+ * `api.fetchCourseModules`, not here.
+ */
+export function normalizeModule(
+  raw: Record<string, unknown>,
+  items: ModuleItem[],
+): CourseModule {
+  const state = str(raw["state"]) as ModuleState;
+
+  return {
+    id: num(raw["id"]) ?? 0,
+    name: str(raw["name"], "Untitled module"),
+    position: num(raw["position"]) ?? 0,
+    published: raw["published"] === undefined ? true : bool(raw["published"]),
+    state: MODULE_STATES.has(state) ? state : "unknown",
+    unlockAt: iso(raw["unlock_at"]),
+    sections: groupModuleItems(items),
+    itemCount: items.filter((item) => item.type !== "SubHeader").length,
+  };
+}
+
+export function normalizeFile(raw: Record<string, unknown>): CourseFile {
+  const id = num(raw["id"]) ?? 0;
+
+  return {
+    id,
+    displayName: str(raw["display_name"]) || str(raw["filename"], `File ${id}`),
+    filename: str(raw["filename"]),
+    // Canvas spells this key with a hyphen on file objects, unlike everywhere
+    // else in the API. Both are read so a change in either direction is safe.
+    contentType: str(raw["content-type"]) || str(raw["content_type"], "application/octet-stream"),
+    size: num(raw["size"]),
+    createdAt: iso(raw["created_at"]),
+    updatedAt: iso(raw["updated_at"]) ?? iso(raw["modified_at"]),
+    htmlUrl: absoluteUrl(raw["html_url"] ?? `/files/${id}`),
+    folderId: num(raw["folder_id"]),
+    locked: bool(raw["locked"]) || bool(raw["locked_for_user"]),
+  };
+}
+
+export function normalizeFolder(raw: Record<string, unknown>): CourseFolder {
+  const id = num(raw["id"]) ?? 0;
+  return {
+    id,
+    name: str(raw["name"], "Untitled folder"),
+    fullName: str(raw["full_name"], str(raw["name"], "")),
+    parentFolderId: num(raw["parent_folder_id"]),
+  };
 }

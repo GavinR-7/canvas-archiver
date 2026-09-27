@@ -1,12 +1,15 @@
 /**
- * React binding for the service worker's snapshot.
+ * React bindings for the service worker.
  *
- * Both the popup and the Upcoming page need the same data and the same
- * loading/error handling, so it lives here rather than being written twice.
+ * Both surfaces need the same data and the same loading/error handling, so it
+ * lives here rather than being written twice.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { DownloadJob } from "@/src/lib/downloads";
 import { EMPTY_SNAPSHOT, sendMessage, type Snapshot } from "@/src/lib/messages";
+import { collectNewItems, type NewItem } from "@/src/lib/seen";
+import { groupCoursesByTerm } from "@/src/canvas/terms";
 
 export interface SnapshotState {
   snapshot: Snapshot;
@@ -25,7 +28,7 @@ export function useSnapshot(): SnapshotState {
   const run = useCallback(async (force: boolean) => {
     if (force) setRefreshing(true);
     try {
-      setSnapshot(await sendMessage({ type: force ? "REFRESH" : "GET_SNAPSHOT" }));
+      setSnapshot(await sendMessage(force ? { type: "REFRESH" } : { type: "GET_SNAPSHOT" }));
     } catch (error) {
       setSnapshot((previous) => ({
         ...previous,
@@ -47,4 +50,86 @@ export function useSnapshot(): SnapshotState {
     refreshing,
     refresh: useCallback(() => void run(true), [run]),
   };
+}
+
+/**
+ * What is new since the user last opened the app.
+ *
+ * Derived rather than stored: the cutoff is a timestamp and the data is already
+ * in hand, so recomputing is cheaper than keeping a second list in sync.
+ */
+export function useNewItems(snapshot: Snapshot): { items: NewItem[]; isNew: (at: string | null) => boolean } {
+  const { allCourses, content, announcements, lastLookedAt } = snapshot;
+
+  return useMemo(() => {
+    const current = groupCoursesByTerm(allCourses, new Date()).current;
+    const cutoff = lastLookedAt ? new Date(lastLookedAt).getTime() : null;
+
+    return {
+      items: collectNewItems(current, content, announcements, lastLookedAt),
+      isNew: (at: string | null) => {
+        if (!at || cutoff === null) return false;
+        const when = new Date(at).getTime();
+        return !Number.isNaN(when) && when > cutoff;
+      },
+    };
+  }, [allCourses, content, announcements, lastLookedAt]);
+}
+
+/**
+ * The current download job, polled while it runs.
+ *
+ * Polling rather than a push: job state lives in `chrome.storage.local` so it
+ * survives the service worker being killed mid-download, and a poll picks up
+ * from the record wherever the worker happens to be. The interval stops as soon
+ * as the job finishes.
+ */
+export function useDownloadJob(): {
+  job: DownloadJob | null;
+  busy: boolean;
+  start: (request: Extract<Parameters<typeof sendMessage>[0], { type: "START_DOWNLOAD" }>) => void;
+  cancel: () => void;
+} {
+  const [job, setJob] = useState<DownloadJob | null>(null);
+
+  const poll = useCallback(async () => {
+    try {
+      setJob(await sendMessage({ type: "GET_DOWNLOAD_JOB" }));
+    } catch {
+      /* The worker may be restarting; the next tick will catch it. */
+    }
+  }, []);
+
+  useEffect(() => {
+    void poll();
+  }, [poll]);
+
+  const running = job?.state === "running";
+
+  useEffect(() => {
+    if (!running) return;
+    const interval = setInterval(() => void poll(), 700);
+    return () => clearInterval(interval);
+  }, [running, poll]);
+
+  const start = useCallback(
+    (request: Extract<Parameters<typeof sendMessage>[0], { type: "START_DOWNLOAD" }>) => {
+      // Optimistically show the panel, then let polling take over.
+      setJob({
+        id: "pending", label: request.label, destination: "",
+        total: request.items.length, completed: 0, failures: [],
+        state: "running", startedAt: new Date().toISOString(),
+      });
+      void sendMessage(request).then(setJob).catch(() => void poll());
+      const interval = setInterval(() => void poll(), 700);
+      setTimeout(() => clearInterval(interval), 10 * 60 * 1000);
+    },
+    [poll],
+  );
+
+  const cancel = useCallback(() => {
+    void sendMessage({ type: "CANCEL_DOWNLOAD" }).then(() => void poll());
+  }, [poll]);
+
+  return { job, busy: running, start, cancel };
 }

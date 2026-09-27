@@ -1,0 +1,213 @@
+/**
+ * The side panel.
+ *
+ * Chrome's side panel rather than a popup, for one decisive reason: a popup is
+ * destroyed the moment it loses focus, so it cannot sit open beside Canvas while
+ * you work. The panel persists until dismissed.
+ *
+ * It answers two questions at a glance — what is due, and what changed — and
+ * hands off to the full app for everything else. It deliberately does *not*
+ * advance the "last looked" marker: a panel that cleared its own list on render
+ * would erase the reason you opened it.
+ */
+
+import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
+import { taskStatus } from "@/src/lib/task-status";
+import { describeDue, formatTime, localDayKey, relativeDay } from "@/src/lib/time";
+import type { Task } from "@/src/types/canvas";
+import { courseColor } from "@/src/ui/CoursesTree";
+import {
+  AlertIcon, ExternalIcon, FileIcon, MegaphoneIcon, PageIcon, RefreshIcon,
+} from "@/src/ui/icons";
+import {
+  Button, CourseDot, EmptyState, ErrorBanner, SectionLabel, Spinner, StatusBadge,
+} from "@/src/ui/primitives";
+import { useNow } from "@/src/ui/useNow";
+import { useNewItems, useSnapshot } from "@/src/ui/useSnapshot";
+import type { NewItemKind } from "@/src/lib/seen";
+
+/** The panel's horizon. Shorter than the app's 14 days — this is a glance. */
+const PANEL_DAYS = 7;
+
+function openApp() {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("app.html") });
+}
+
+const KIND_ICON: Record<NewItemKind, (p: { className?: string }) => React.ReactNode> = {
+  file: FileIcon,
+  page: PageIcon,
+  assignment: PageIcon,
+  module: PageIcon,
+  announcement: MegaphoneIcon,
+};
+
+export default function App() {
+  const { snapshot, loading, refreshing, refresh } = useSnapshot();
+  const now = useNow();
+  const { items: newItems } = useNewItems(snapshot);
+
+  const horizon = now.getTime() + PANEL_DAYS * 86_400_000;
+  const due = snapshot.tasks.filter(
+    (task) => task.dueAt !== null && new Date(task.dueAt).getTime() <= horizon,
+  );
+
+  // Group by local day, preserving due order.
+  const byDay = new Map<string, Task[]>();
+  for (const task of due) {
+    if (!task.dueAt) continue;
+    const key = localDayKey(task.dueAt);
+    const bucket = byDay.get(key);
+    if (bucket) bucket.push(task);
+    else byDay.set(key, [task]);
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <header className="flex items-center gap-2 border-b border-zinc-200 px-3.5 py-3 dark:border-zinc-800">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-semibold">
+            {snapshot.user ? snapshot.user.name : "Not signed in"}
+          </p>
+          <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+            {DEFAULT_CANVAS_ORIGIN.replace("https://", "")}
+            {snapshot.fetchedAt && ` · synced ${relativeDay(snapshot.fetchedAt, now).toLowerCase()}`}
+          </p>
+        </div>
+        <Button variant="ghost" onClick={refresh} disabled={refreshing} title="Refresh">
+          <RefreshIcon className={`size-[14px] ${refreshing ? "animate-spin" : ""}`} />
+        </Button>
+      </header>
+
+      <div className="flex-1 overflow-auto">
+        {snapshot.error && (
+          <div className="p-3.5 pb-0">
+            <ErrorBanner error={snapshot.error} canvasOrigin={DEFAULT_CANVAS_ORIGIN} />
+          </div>
+        )}
+
+        {loading ? (
+          <div className="px-3.5"><Spinner label="Loading…" /></div>
+        ) : (
+          <>
+            <section className="px-3.5 pt-3.5">
+              <SectionLabel right={<span className="text-[11px] text-zinc-400">{due.length}</span>}>
+                Next {PANEL_DAYS} days
+              </SectionLabel>
+
+              {due.length === 0 ? (
+                <EmptyState>Nothing due this week.</EmptyState>
+              ) : (
+                [...byDay.entries()].map(([key, dayTasks]) => (
+                  <div key={key}>
+                    <p className="mt-2.5 mb-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                      {dayTasks[0]?.dueAt ? relativeDay(dayTasks[0].dueAt, now) : key}
+                    </p>
+                    {dayTasks.map((task) => {
+                      const status = taskStatus(task, now);
+                      return (
+                        <a
+                          key={task.id}
+                          href={task.htmlUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="-mx-2 flex items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
+                        >
+                          <time
+                            dateTime={task.dueAt ?? undefined}
+                            className="w-[58px] shrink-0 pt-px text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400"
+                          >
+                            {task.dueAt ? formatTime(task.dueAt) : "—"}
+                          </time>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium">{task.title}</span>
+                            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                              <CourseDot color={courseColor(task.courseId)} />
+                              {task.courseCode || task.courseName}
+                              {task.pointsPossible !== null && ` · ${task.pointsPossible} pts`}
+                            </span>
+                          </span>
+                          {(status === "due-soon" || status === "overdue" ||
+                            status === "missing" || status === "submitted" ||
+                            status === "graded") && <StatusBadge status={status} />}
+                        </a>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section className="mt-4 border-t border-zinc-200 px-3.5 pt-3.5 dark:border-zinc-800">
+              <SectionLabel right={<span className="text-[11px] text-zinc-400">{newItems.length}</span>}>
+                New since you last looked
+              </SectionLabel>
+
+              {newItems.length === 0 ? (
+                <EmptyState>
+                  {snapshot.lastLookedAt
+                    ? "Nothing new."
+                    : "Open the app once and changes after that will show up here."}
+                </EmptyState>
+              ) : (
+                newItems.map((item) => {
+                  const Icon = KIND_ICON[item.kind];
+                  return (
+                    <a
+                      key={item.key}
+                      href={item.htmlUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="-mx-2 flex items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
+                    >
+                      <span className="pt-px text-indigo-500 dark:text-indigo-400">
+                        <Icon className="size-[14px]" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs">{item.title}</span>
+                        <span className="block truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {item.courseCode} · {item.context} · {relativeDay(item.at, now)}
+                        </span>
+                      </span>
+                    </a>
+                  );
+                })
+              )}
+            </section>
+
+            {snapshot.tasks.some((task) => {
+              const status = taskStatus(task, now);
+              return status === "overdue" || status === "missing";
+            }) && (
+              <p className="mx-3.5 mt-4 flex items-start gap-2 rounded-md bg-red-500/5 p-2.5 text-[11px] text-red-700 dark:text-red-300">
+                <AlertIcon className="mt-px size-3.5" />
+                <span>
+                  {(() => {
+                    const late = snapshot.tasks.filter((task) => {
+                      const s = taskStatus(task, now);
+                      return s === "overdue" || s === "missing";
+                    });
+                    const first = late[0];
+                    return (
+                      <>
+                        <strong>{late.length}</strong>{" "}
+                        {late.length === 1 ? "item is" : "items are"} overdue
+                        {first?.dueAt && <> · {describeDue(first.dueAt, now)}</>}
+                      </>
+                    );
+                  })()}
+                </span>
+              </p>
+            )}
+          </>
+        )}
+      </div>
+
+      <footer className="border-t border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+        <Button variant="primary" onClick={openApp} className="w-full">
+          <ExternalIcon className="size-[14px]" />
+          Open app
+        </Button>
+      </footer>
+    </div>
+  );
+}
