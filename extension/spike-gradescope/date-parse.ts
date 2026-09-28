@@ -1,5 +1,13 @@
 /**
- * Spike output, not integration code.
+ * Spike output, not integration code — and, since the spike ran, the *fallback*
+ * path rather than the primary one.
+ *
+ * The spike measured what this file was written to cope without: every date cell
+ * Gradescope rendered carried `datetime="2026-09-14 23:59:00 -0400"`, an explicit
+ * per-date offset. That is read directly and re-formed as ISO, so none of the
+ * inference below runs against today's Gradescope. This is kept for a row whose
+ * attribute is missing, because the reasoning is cheap to keep and expensive to
+ * reconstruct under a deadline.
  *
  * Converting Gradescope's displayed due dates into the same ISO-8601 UTC form
  * Canvas gives us. Three problems make the display text harder than it looks:

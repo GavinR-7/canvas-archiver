@@ -578,12 +578,164 @@ query while the preference is "system", and set it outright when the user picks 
 side. The media listener is attached only while following the system, so an
 override is not undone by the OS changing underneath it.
 
-### Where the personal layer will attach
+### Where the personal layer attaches
 
-`types/overlay.ts` defines it and `applyOverlay` implements hide / rename /
-reorder, but no editing UI exists yet. Three properties of the Canvas layer make
-it possible, and all three are already true: every entity has a stable
+`types/overlay.ts` defines it, `applyOverlay` implements hide / rename / reorder,
+and `useCourseGroups` is the single chokepoint every view reads through, so hiding
+or reordering a course in one view is the same act everywhere. Three properties of
+the Canvas layer make it possible, and all three were true before the UI existed: every entity has a stable
 namespaced key (`entityKey.module(88213)`), Canvas data is replaced wholesale on
 refresh rather than mutated, and ordering is explicit in `position` rather than
 implied by array order. Retrofitting an overlay onto data flattened for display
 is the expensive version of this work, which is why the seam exists now.
+
+---
+
+## The Gradescope spike — measured 2026-09-27
+
+Some courses (CS 3700 this term) keep every assignment on Gradescope and leave
+the Canvas course empty, so "Today" is missing real work. `spike-gradescope/` is
+a standalone unpacked extension — plain JS, no build step — that answered five
+questions against the real account. It is kept as evidence, not shipped.
+
+### 17. A direct gradescope.com login is required; an LTI launch is not enough
+
+Measured, both directions:
+
+| Request | Result |
+| --- | --- |
+| `GET /account`, `credentials: "include"` | 200, `looksLoggedIn` — authenticated |
+| `GET /account`, `credentials: "omit"` | 200 **at `/login`** after a redirect |
+
+The same shape as the Canvas spike: the cookie is load-bearing, and the negative
+control is what proves it. Note that the unauthenticated case is HTTP **200**,
+not 401 — Gradescope serves the login page with a success status. Any liveness
+check must therefore inspect the body or the final URL; status alone would report
+a healthy session forever. The spike reports `looksLoggedIn` and `looksLikeLogin`
+as independent signals for exactly this reason.
+
+This was measured with a normal first-party login in a normal tab. A session
+established *only* through the Canvas-embedded Gradescope tab is expected to
+fail: an LTI launch renders Gradescope in a third-party iframe, so its cookies
+are either blocked or partitioned (CHIPS) under the `canvas.cornell.edu`
+top-level site, and a partitioned cookie is not sent on the first-party request
+the extension makes. So the user-facing setup requirement is: **be logged into
+gradescope.com directly.** The extension must detect the logged-out state and say
+so, rather than reporting zero assignments — an empty list is indistinguishable
+from a clean week, and that is the failure mode that would cost a deadline.
+
+### 18. Gradescope emits machine-readable dates; the text parser is the fallback
+
+The decisive finding, and the opposite of what was planned for. Every date cell
+carries an explicit offset:
+
+```html
+<span class="submissionTimeChart--dueDate"
+      datetime="2026-09-14 23:59:00 -0400">Sep 14 at 11:59PM</span>
+```
+
+5 of 5 rows had `withMachineReadableDates`. So no timezone inference is needed:
+the offset is given per date, and the two `-0400` / `-0500` values inside a
+*single row* (a September due date beside a December late due date) confirm the
+server resolves DST itself. Reading the `EDT` label out of the visible text would
+have been wrong for exactly those December dates.
+
+The attribute is **not** ISO 8601 — a space where the `T` belongs, and an offset
+without a colon. `new Date()` on that string is implementation-defined, so it is
+re-formed explicitly (`2026-09-14T23:59:00-04:00`) before parsing, giving the
+same UTC ISO strings Canvas returns and letting Gradescope tasks share every
+existing date helper unchanged.
+
+`spike-gradescope/date-parse.ts` — which resolves a missing year to the nearest
+candidate, maps `EDT`/`EST` to an IANA zone so the label is decoration, and
+corrects the wall-clock-to-instant conversion in two passes — is therefore
+demoted to a **fallback** for a row whose `datetime` attribute is missing. Its 22
+tests stay: the code path is cheap to keep and expensive to reconstruct, and a
+partial Gradescope redesign is the case it exists for.
+
+Two further shapes worth recording:
+
+- **Due and late-due share a class.** Both are `submissionTimeChart--dueDate`;
+  they are distinguished by the `Late Due Date:` prefix in the text, with document
+  order as a second signal. A late due date is secondary information and must
+  never be substituted for `dueAt` — that would silently move a deadline.
+- **Submission state has two independent signals.** The status cell
+  (`Submitted` / `No Submission`) and the row's href
+  (`/submissions/426259886` versus `/submissions/new`). Cross-checking them costs
+  nothing and catches a status-label change.
+
+### 19. There is no JSON API, so parsing HTML is the only path
+
+| Probe | Result |
+| --- | --- |
+| `/account.json` | 404 `{"error":"Not Found"}` |
+| `/courses/:id.json` | 500 `{"error":"Internal Server Error"}` |
+| `/courses/:id/assignments.json` | 401 `{"warning":"You are not authorized…"}` |
+
+A route exists behind the last two, but not for a student, and a 500 is not an
+interface. This is server-rendered Rails HTML and must be treated as one.
+
+The spike parsed with regular expressions because a service worker has no
+`DOMParser`, and that is itself a finding: regex over HTML is the fragile option,
+and background refresh rules out a content script, which would need a Gradescope
+tab open. The remaining choice is an **offscreen document** — a real DOM in a
+page the worker creates on demand, needing the `offscreen` permission — or a
+bundled pure-JS parser, needing a runtime dependency. Pending the user's call.
+
+Fragility is mitigated rather than denied: every parse reports `selectorHits`
+counts, so a redesign surfaces as a named zero (`term=0`, below) instead of an
+empty list that reads as "no assignments". Those counts belong in the shipped
+code too, surfaced in Settings as "last read N courses, M assignments".
+
+### 20. Host permission: `www.gradescope.com` only
+
+`https://gradescope.com/account` redirects to `https://www.gradescope.com/account`,
+so `www` is canonical and the apex is never a *final* URL. Requesting the apex is
+therefore avoidable: every URL is canonicalised to `www` before the fetch, and the
+manifest names that one origin. The apex entry the spike carried is dropped.
+
+No `cookies` permission: the fetch result *is* the session test, so reading the
+cookie jar would add reach without adding information. No `tabs`, no `scripting`.
+`activeTab` would not do — a background refresh must work with no Gradescope tab
+open. A `url-guard` mirroring the Canvas one asserts the origin on every request,
+so the credential-scoping rule of §"Credential scoping" covers the second host by
+the same mechanism rather than by a second promise.
+
+### 21. Course mapping keys on the code, not the name; the term is a heading
+
+18 courses parsed, with `selectorHits: courseAnchor=18 · shortname=18 · name=18 ·
+term=0 · termHeadings=5`. The named zero is the useful part: **there is no term on
+a course card.** Gradescope groups cards under `Fall 2026`, `Spring 2026` …
+headings, so a course's term is implied by document position — the same shape of
+problem as Canvas's SubHeader grouping, and solved the same way, by walking the
+document in order instead of collecting matches.
+
+The names are inconsistent and unusable as a key (`CS 3700 COMBINED Foundations
+of AI Reasoning and Decision-Making (2026FA)`, `Introductory Microeconomics Fall
+2025`, `Intro Computing: Design and Development`). The shortnames are good, once
+normalised for three real variations seen in the data:
+
+| Gradescope shortname | Normalised candidates |
+| --- | --- |
+| `ECE3140/CS3420` | `ECE3140`, `CS3420` |
+| `CS 2110 / ENGRD 2110` | `CS2110`, `ENGRD2110` |
+| `Econ 1110-001` | `ECON1110` |
+
+Upper-case, strip spaces, split cross-listings on `/`, drop a `-001` section
+suffix — then match any candidate against Canvas's `course_code`, which is
+already `ECE 3140`. Cross-listed codes make this a set-intersection, not a string
+compare. Term is required as a second key: `MATH2940` could recur.
+
+A manual override stays regardless, stored in the personal layer as an ordinary
+entity field on `course:<canvasId>`, because a course can exist on one side only
+and no derivation fixes that.
+
+## Roadmap, not built
+
+### Export for AI
+
+Package a course or a single lecture — files plus a generated summary of the
+course structure, due dates and exam information — for upload into Claude,
+ChatGPT or a Gemini notebook. Noted here because it affects nothing yet and
+should not be designed into the download layer prematurely; the per-file download
+record of the next milestone is the piece it would build on.
