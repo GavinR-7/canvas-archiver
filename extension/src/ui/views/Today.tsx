@@ -32,7 +32,9 @@ import {
 import type { CourseGroupsState } from "../useCourseGroups";
 import type { TasksState } from "../useTasks";
 import { TaskForm } from "./TaskForm";
+import { NeedsReview } from "./NeedsReview";
 import type { GradescopeReport } from "@/src/gradescope/api";
+import type { ReviewState } from "../useReview";
 
 function TaskRow({
   task,
@@ -87,6 +89,18 @@ function TaskRow({
             substituted for the due date — doing that would silently move the
             deadline, which is worse than not showing it at all.
           */}
+          {/*
+            An overridden date disagrees with Canvas on purpose. Saying so is what keeps
+            it from looking like a bug.
+          */}
+          {task.overriddenFrom && (
+            <span className="text-amber-700 dark:text-amber-400">
+              moved from {new Date(task.overriddenFrom).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
+            </span>
+          )}
           {task.lateDueAt && (
             <span className="text-zinc-400">
               late until {new Date(task.lateDueAt).toLocaleDateString(undefined, {
@@ -185,11 +199,13 @@ export function TodayView({
   tasks,
   groups,
   gradescope,
+  review,
   now,
 }: {
   tasks: TasksState;
   groups: CourseGroupsState;
   gradescope: GradescopeReport | null;
+  review: ReviewState;
   now: Date;
 }) {
   const [adding, setAdding] = useState(false);
@@ -227,6 +243,14 @@ export function TodayView({
           <GradescopeBanner state={gradescope.state} message={gradescope.message} />
         </div>
       )}
+
+      {/*
+        Above everything, including the add button.
+        
+        A proposal is only useful before the date passes, and a review list below two
+        screens of tasks is a review list nobody reads.
+      */}
+      <NeedsReview review={review} courses={groups.visible} />
 
       <div className="mt-4 flex items-center gap-2">
         <Button onClick={() => { setEditingId(null); setAdding(!adding); }}>

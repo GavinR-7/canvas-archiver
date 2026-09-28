@@ -951,3 +951,121 @@ Gemini notebook. The per-file download record is the piece it builds on.
 
 Canvas grades and Gradescope scores in one place. Gradescope's assignments table
 already carries a score column; nothing else exists yet.
+
+---
+
+## Milestone 4, Part 1 — the "Needs review" scanner
+
+### 31. Nothing the scanner finds becomes a task on its own
+
+Every date in this pipeline is a **guess about English**. A professor writes "we'll push
+HW4 to next Wednesday" and no amount of rule-writing makes that as reliable as a `due_at`
+field. A guess presented as a deadline is worse than no deadline: the student stops
+checking, and the one time the parse was wrong they miss something.
+
+So a candidate is a *proposal with its evidence attached*, and a human confirms it. The
+review step is the design, not a safety net bolted onto it. `wiring.test.ts` enforces the
+property structurally — the service worker extracts and stores, and only
+`useReview.confirm` writes — because "auto-confirm the high-confidence ones" is a small,
+reasonable-looking change that would quietly undo the whole thing.
+
+### 32. A candidate needs a keyword *and* a date
+
+Neither alone. A syllabus is full of dates with no keyword near them, and the stated
+acceptance case — "The homeworks will be a good guide" — is a keyword with no date. Both
+produce nothing.
+
+The other structural filter matters just as much: **a time with no day may inform a
+candidate but may never create one.** "There will be an alternate sitting at 4:30 PM in
+CIS 424" parses cleanly against the reference date and would silently invent a deadline
+today.
+
+### 33. Three things chrono-node does that had to be handled
+
+Measured against the real sentences rather than assumed:
+
+| Behaviour | Why it matters |
+| --- | --- |
+| `"now"` parses as a date | "HW4 is *now* due next Wednesday" yields `now`, `next Wednesday at 11:59pm`, and `Monday`. Taking the first proposes today. |
+| A bare weekday gets an invented noon | "due Friday" comes back at 12:00, and the `Date` cannot say the hour was assumed — only `isCertain("hour")` can. |
+| A bare time resolves against the reference | Silently becomes today at that time. |
+
+`isCertain` is the distinction everything turns on, because chrono fills in every
+component of the `Date` it returns. A deadline with no stated time becomes 11:59 PM; an
+*event* keeps its day and carries `hasTime: false`, so the UI shows an empty time field
+and says the time was not stated.
+
+An earlier version returned no date at all for an untimed exam, reasoning that guessing
+when an exam starts is worse than asking. That threw away the day along with the hour, so
+"don't forget Prelim 1 on Sep 29" became a dateless proposal that could not be compared
+or merged — and it then beat the detailed announcement it was reminding people about.
+
+### 34. Relative dates resolve against the post, not today
+
+"Next Wednesday" in an announcement from three weeks ago is not next Wednesday. Resolving
+against *today* would march every relative date in the archive forward every day it went
+unread. The syllabus has no useful publication date of its own, so it resolves against
+the term's start.
+
+### 35. Sentence splitting is where this silently fails
+
+The failure mode is not a wrong answer, it is **silence**: split a sentence in the wrong
+place and the keyword lands in one fragment and the date in another, so nothing is found
+and the announcement looks like it mentioned no dates.
+
+`Prelim 1: Tue. Sep. 29, 7:30-9:00 p.m., Phillips 101.` contains four abbreviations, each
+ending in a full stop. And an exam schedule is a list or a table whose rows carry no
+punctuation at all — so `htmlToText` makes block elements newlines, and a newline ends a
+sentence here regardless. Table *cells* separate with a space rather than a newline,
+because a row is one statement and breaking at every cell scatters the subject, the date
+and the room into four fragments, none of them a candidate.
+
+### 36. Canonical subjects are the whole matching mechanism
+
+`"HW4"`, `"homework 4"` and `"Homework #4"` all reduce to `"Homework 4"`, and so does a
+Canvas assignment titled "Homework 4: Waveguides". That shared canonical form is how a
+proposal is recognised as a **change to something already tracked** rather than a new
+task — and nothing fuzzier is used, because a looser match would apply an extension to
+the wrong assignment and silently move its deadline.
+
+### 37. Classification is reactive, not baked into the snapshot
+
+The extractor runs in the service worker and stores raw candidates. Whether a candidate is
+a new task, a date change, or already handled depends on the **live** task list, which
+changes without a word of the prose changing.
+
+This is what the acceptance case turns on: the user had already added Prelim 1 by hand, so
+the proposal is recognised as a match and never shown. Matching is at **day** resolution,
+not to the minute — a user who typed 7:00, or left the time blank, means the same exam, and
+handing them their own entry back as a "change" over a rounding difference is exactly the
+behaviour that teaches someone to stop reading the list.
+
+### 38. Confirming a change writes to the overlay, never to Canvas
+
+A date change on a manual task edits that task. A date change on a Canvas or Gradescope
+task becomes a **personal due-date override** on `task:<id>`, applied at read time, with
+the original kept on `overriddenFrom` so the row can say *what moved*. Canvas is not
+written to — not here, not ever — and a date that quietly disagreed with Canvas for no
+visible reason would be indistinguishable from a bug.
+
+### 39. Locations are anchored, because a date has the shape of a room
+
+`Phillips 101` and `September 29` are the same pattern: a capitalised word followed by a
+number. The patterns are anchored on "in"/"at" where possible, and the end-anchored
+fallback that reads a schedule row's trailing field is only safe because of
+`NOT_A_BUILDING` — which lists months and weekdays in full *and* abbreviated, after
+"Don't forget Prelim 1 on Sep 29." gave the exam a location of "Sep 29".
+
+### The extractor interface
+
+`Extractor` takes plain text and returns candidates. `ruleBasedExtractor` is one
+implementation; a model-backed one satisfies the same interface and could run alongside
+rather than instead, since candidates carry `extractor` so two sources of proposal can be
+told apart. Everything a model would need is already in `ExtractorSource`, and
+classification is deliberately not the extractor's job.
+
+### What is reported, and why
+
+`ReviewScan` carries how many sources were read, how many candidates came out, and what
+could not be read — surfaced in Settings. A scanner reading prose will be wrong sometimes,
+and the only way to know how often is to know how much it proposed.

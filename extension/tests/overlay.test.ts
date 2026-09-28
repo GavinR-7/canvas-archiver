@@ -72,7 +72,7 @@ describe("applyOverlay", () => {
   const keyOf = (item: { id: number }) => entityKey.course(item.id);
 
   const layerWith = (entities: PersonalLayer["entities"]): PersonalLayer => ({
-    schemaVersion: 1, entities, ownTasks: [],
+    schemaVersion: 1, entities, ownTasks: [], dismissedCandidates: [],
   });
 
   it("is identity when there are no edits", () => {

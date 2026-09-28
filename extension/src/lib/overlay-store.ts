@@ -30,6 +30,9 @@ export async function loadLayer(): Promise<PersonalLayer> {
       schemaVersion: 1,
       entities: layer.entities ?? {},
       ownTasks: layer.ownTasks ?? [],
+      // Defaulted rather than required, so a layer stored before the review scanner
+      // existed loads without a migration step.
+      dismissedCandidates: layer.dismissedCandidates ?? [],
     };
   } catch {
     return EMPTY_PERSONAL_LAYER;

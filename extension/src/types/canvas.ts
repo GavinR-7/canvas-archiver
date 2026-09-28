@@ -193,6 +193,14 @@ export interface Task {
    * the tool not knowing.
    */
   lateDueAt: IsoTimestamp | null;
+  /**
+   * The date this task had before the user accepted a correction for it.
+   *
+   * Set only when a personal due-date override is in force — an instructor announced a
+   * change and never updated Canvas. Present so the UI can show *what moved*, rather
+   * than silently displaying a date that disagrees with Canvas for no visible reason.
+   */
+  overriddenFrom?: IsoTimestamp | null;
   /** True when Canvas treats the due date as a whole day, with no time. */
   allDay: boolean;
 

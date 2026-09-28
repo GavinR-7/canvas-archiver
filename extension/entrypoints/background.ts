@@ -31,6 +31,9 @@ import { fetchGradescope } from "@/src/gradescope/api";
 import { mergeTasks } from "@/src/gradescope/tasks";
 import { cancelJob, dismissJob, readJob, runDownloadJob } from "@/src/lib/downloads";
 import { loadLayer } from "@/src/lib/overlay-store";
+import { collectReviewSources } from "@/src/review/api";
+import { ruleBasedExtractor } from "@/src/review/extract";
+import type { RawCandidate, ReviewScan } from "@/src/review/types";
 import { closeOffscreenDocument } from "@/src/lib/parse-bridge";
 import {
   EMPTY_SNAPSHOT,
@@ -131,6 +134,37 @@ async function refresh(): Promise<Snapshot> {
     const layer = await loadLayer();
     const gradescope = await fetchGradescope(current, layer, new Date());
 
+    /*
+     * The "Needs review" scan.
+     *
+     * Hidden courses are excluded here rather than filtered out later: reading the
+     * prose of a course the user has chosen not to see is work done to produce
+     * proposals that would be discarded.
+     *
+     * Failure is contained the same way Gradescope's is. Nothing here is load-bearing
+     * enough to cost someone their Canvas refresh.
+     */
+    const visible = current.filter(
+      (course) => layer.entities[`course:${course.id}`]?.hidden !== true,
+    );
+
+    let reviewCandidates: RawCandidate[] = previous.reviewCandidates;
+    let reviewScan: ReviewScan | null = previous.reviewScan;
+
+    try {
+      const { sources, failed } = await collectReviewSources(visible);
+      reviewCandidates = ruleBasedExtractor.extract(sources, { now: new Date() });
+      reviewScan = {
+        sourcesRead: sources.length,
+        failed,
+        candidates: reviewCandidates.length,
+        scannedAt: new Date().toISOString(),
+        extractor: ruleBasedExtractor.name,
+      };
+    } catch (error) {
+      console.warn("[canvas-archiver] review scan failed", error);
+    }
+
     const snapshot: Snapshot = {
       user,
       allCourses,
@@ -141,6 +175,8 @@ async function refresh(): Promise<Snapshot> {
       fetchedAt: new Date().toISOString(),
       error: null,
       gradescope: gradescope.report,
+      reviewCandidates,
+      reviewScan,
     };
     await saveSnapshot(snapshot);
     return snapshot;

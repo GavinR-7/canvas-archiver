@@ -67,6 +67,18 @@ export interface Personalisation {
    * automatic match without inventing a second flag.
    */
   gradescopeCourseId?: string | null;
+  /**
+   * A due date the user has accepted from a "Needs review" proposal.
+   *
+   * Applied over the Canvas value at read time — never written back, because this
+   * extension cannot write to Canvas and never will. It exists because the case is
+   * real and common: an instructor announces "HW4 is extended to Wednesday" and does
+   * not update the assignment, so Canvas keeps reporting the old deadline. The overlay
+   * is the only honest place to record that the announcement is the truth.
+   */
+  dueAtOverride?: IsoTimestamp;
+  /** What the source said before the override, so the change can be explained. */
+  dueAtOverrideFrom?: IsoTimestamp | null;
 }
 
 /**
@@ -93,6 +105,8 @@ export interface OwnTask {
   done: boolean;
   createdAt: IsoTimestamp;
   updatedAt: IsoTimestamp;
+  /** Present when this task was confirmed from a "Needs review" proposal. */
+  provenance?: TaskProvenance;
 }
 
 /** A task kind is only editable when it is one of the manual ones. */
@@ -100,16 +114,41 @@ export function isManualTaskKind(value: string): value is ManualTaskKind {
   return (MANUAL_TASK_KINDS as readonly string[]).includes(value);
 }
 
+/**
+ * Where a manual task came from, when it came from a review proposal.
+ *
+ * Kept so a confirmed task can still be traced to the sentence that produced it. Six
+ * weeks later, "why do I think the prelim is on the 29th?" has an answer, and if the
+ * extractor misread something the evidence is right there rather than lost.
+ */
+export interface TaskProvenance {
+  candidateId: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  /** The sentence it was read from, verbatim. */
+  sentence: string;
+  confirmedAt: IsoTimestamp;
+}
+
 export interface PersonalLayer {
   schemaVersion: 1;
   entities: Record<string, Personalisation>;
   ownTasks: OwnTask[];
+  /**
+   * Review candidates the user has rejected, by id.
+   *
+   * Never proposed again — that is what the stable candidate id exists to make possible.
+   * A scanner that re-proposes something you have already said no to is one you stop
+   * reading, and then it has cost you the proposal that mattered.
+   */
+  dismissedCandidates: string[];
 }
 
 export const EMPTY_PERSONAL_LAYER: PersonalLayer = {
   schemaVersion: 1,
   entities: {},
   ownTasks: [],
+  dismissedCandidates: [],
 };
 
 /** Read the overlay for one entity. Absent means "no edits", not an error. */

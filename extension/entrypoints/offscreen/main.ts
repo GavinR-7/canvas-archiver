@@ -19,6 +19,7 @@
  */
 
 import { parseFileLinks } from "@/src/canvas/page-files";
+import { htmlToText } from "@/src/review/text";
 import { parseAssignments, parseCourseList } from "@/src/gradescope/parse";
 import { PARSE_TARGET, type ParseRequest } from "@/src/lib/parse-bridge";
 
@@ -43,6 +44,8 @@ function run(request: ParseRequest): unknown {
       return parseAssignments(doc);
     case "canvas-file-links":
       return parseFileLinks(doc);
+    case "html-to-text":
+      return htmlToText(doc);
   }
 }
 

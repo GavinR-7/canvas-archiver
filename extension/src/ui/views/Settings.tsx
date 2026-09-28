@@ -5,6 +5,7 @@
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
 import { GRADESCOPE_ORIGIN } from "@/src/config/gradescope";
 import type { GradescopeReport } from "@/src/gradescope/api";
+import type { ReviewScan } from "@/src/review/types";
 import type { ThemePreference, ThemeState } from "../useTheme";
 import { Button } from "../primitives";
 import type { useCourseGroups } from "../useCourseGroups";
@@ -127,11 +128,12 @@ function GradescopeMapping({
 }
 
 export function SettingsView({
-  theme, groups, gradescope, onClearLocal, onClearDownloadRecord,
+  theme, groups, gradescope, reviewScan, onClearLocal, onClearDownloadRecord,
 }: {
   theme: ThemeState;
   groups: ReturnType<typeof useCourseGroups>;
   gradescope: GradescopeReport | null;
+  reviewScan: ReviewScan | null;
   onClearLocal: () => void;
   onClearDownloadRecord: () => void;
 }) {
@@ -272,6 +274,50 @@ export function SettingsView({
         <code className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
           {DEFAULT_CANVAS_ORIGIN.replace("https://", "")}
         </code>
+      </Row>
+
+      <Row
+        label="Needs review"
+        help={
+          <>
+            Announcements, syllabi and schedule pages are read for dates that Canvas does
+            not carry as real deadlines — an exam announced in a post, an extension that
+            never made it onto the assignment. Nothing is added automatically: these are
+            guesses about English, and a guess presented as a deadline is worse than no
+            deadline.
+            {reviewScan && (
+              <>
+                {" "}Last scan read {reviewScan.sourcesRead}{" "}
+                {reviewScan.sourcesRead === 1 ? "source" : "sources"} and proposed{" "}
+                {reviewScan.candidates}.
+                {reviewScan.failed.length > 0 &&
+                  ` Could not read: ${reviewScan.failed.join(", ")}.`}
+              </>
+            )}
+          </>
+        }
+      >
+        <span className="text-[11px] text-zinc-400">
+          {reviewScan ? reviewScan.extractor : "Not scanned yet"}
+        </span>
+      </Row>
+
+      <Row
+        label="Dismissed proposals"
+        help={
+          <>
+            Proposals you have rejected are never shown again. Clearing this offers them
+            all back — useful if something was dismissed by mistake, or after the scanner
+            has been improved.
+          </>
+        }
+      >
+        <Button
+          onClick={groups.personal.clearDismissedCandidates}
+          disabled={groups.personal.layer.dismissedCandidates.length === 0}
+        >
+          Clear {groups.personal.layer.dismissedCandidates.length || ""}
+        </Button>
       </Row>
 
       <Row

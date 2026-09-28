@@ -11,6 +11,7 @@ import { loadLayer, saveLayer, withPersonalisation } from "@/src/lib/overlay-sto
 import {
   EMPTY_PERSONAL_LAYER,
   entityKey,
+  type EntityKey,
   type OwnTask,
   type PersonalLayer,
 } from "@/src/types/overlay";
@@ -33,6 +34,14 @@ export interface PersonalLayerState {
   saveOwnTask: (task: OwnTask) => void;
   deleteOwnTask: (ownTaskId: string) => void;
   setOwnTaskDone: (ownTaskId: string, done: boolean) => void;
+  /** Reject a review proposal. It is never offered again. */
+  dismissCandidate: (candidateId: string) => void;
+  /** Offer every dismissed proposal again. */
+  clearDismissedCandidates: () => void;
+  /** Accept a proposed due date for an existing task, as a personal override. */
+  setDueAtOverride: (entity: EntityKey, dueAt: string, from: string | null) => void;
+  /** Drop an override, restoring whatever Canvas or Gradescope says. */
+  clearDueAtOverride: (entity: EntityKey) => void;
 }
 
 export function usePersonalLayer(): PersonalLayerState {
@@ -139,6 +148,51 @@ export function usePersonalLayer(): PersonalLayerState {
     });
   }, []);
 
+  const dismissCandidate = useCallback((candidateId: string) => {
+    setLayer((current) => {
+      if (current.dismissedCandidates.includes(candidateId)) return current;
+      const next = {
+        ...current,
+        dismissedCandidates: [...current.dismissedCandidates, candidateId],
+      };
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const clearDismissedCandidates = useCallback(() => {
+    setLayer((current) => {
+      const next = { ...current, dismissedCandidates: [] };
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const setDueAtOverride = useCallback(
+    (entity: EntityKey, dueAt: string, from: string | null) => {
+      setLayer((current) => {
+        const next = withPersonalisation(current, entity, {
+          dueAtOverride: dueAt,
+          dueAtOverrideFrom: from,
+        });
+        void saveLayer(next).catch(() => {});
+        return next;
+      });
+    },
+    [],
+  );
+
+  const clearDueAtOverride = useCallback((entity: EntityKey) => {
+    setLayer((current) => {
+      const next = withPersonalisation(current, entity, {
+        dueAtOverride: undefined,
+        dueAtOverrideFrom: undefined,
+      });
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
   return {
     layer,
     ready,
@@ -149,5 +203,9 @@ export function usePersonalLayer(): PersonalLayerState {
     saveOwnTask,
     deleteOwnTask,
     setOwnTaskDone,
+    dismissCandidate,
+    clearDismissedCandidates,
+    setDueAtOverride,
+    clearDueAtOverride,
   };
 }

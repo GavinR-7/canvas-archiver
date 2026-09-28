@@ -24,7 +24,27 @@ import { ownTaskToTask } from "@/src/lib/manual-tasks";
 import type { Snapshot } from "@/src/lib/messages";
 import { byDueDate, taskStatus } from "@/src/lib/task-status";
 import type { Task } from "@/src/types/canvas";
+import { entityKey, personalisationFor, type PersonalLayer } from "@/src/types/overlay";
 import type { CourseGroupsState } from "./useCourseGroups";
+
+/**
+ * Apply a personal due-date override, if one has been accepted for this task.
+ *
+ * The overlay pattern again: Canvas is a read-only mirror, and a correction the user
+ * confirmed from an announcement sits on top of it rather than in it. The original is
+ * kept on `overriddenFrom`, because a date that quietly disagrees with Canvas would be
+ * indistinguishable from a bug.
+ */
+function withOverride(task: Task, layer: PersonalLayer): Task {
+  const personal = personalisationFor(layer, entityKey.task(task.id));
+  if (!personal.dueAtOverride) return task;
+
+  return {
+    ...task,
+    dueAt: personal.dueAtOverride,
+    overriddenFrom: personal.dueAtOverrideFrom ?? task.dueAt,
+  };
+}
 
 export interface TasksState {
   /** Everything visible, sorted by due date. */
@@ -59,12 +79,15 @@ export function useTasks(
    * data changes and not merely when React re-renders.
    */
   const { current, isCourseHidden } = groups;
-  const ownTasks = groups.personal.layer.ownTasks;
+  const layer = groups.personal.layer;
+  const ownTasks = layer.ownTasks;
+  const entities = layer.entities;
 
   return useMemo(() => {
     const manual = ownTasks.map((task) => ownTaskToTask(task, current));
 
     const all = [...snapshot.tasks, ...manual]
+      .map((task) => withOverride(task, layer))
       .filter((task) => !isCourseHidden(task.courseId))
       .sort(byDueDate);
 
@@ -92,5 +115,7 @@ export function useTasks(
     }).length;
 
     return { all, late, upcoming, recentlyDone, attentionCount };
-  }, [snapshot.tasks, ownTasks, current, isCourseHidden, now]);
+    // `entities` rather than `layer`: a dismissed review candidate must not re-sort
+    // the task list.
+  }, [snapshot.tasks, ownTasks, entities, current, isCourseHidden, now, layer]);
 }

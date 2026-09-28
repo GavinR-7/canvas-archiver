@@ -25,6 +25,7 @@ import { useDownloadRecord } from "@/src/ui/useDownloadRecord";
 import { useNow } from "@/src/ui/useNow";
 import { useDownloadJob, useNewItems, useSnapshot } from "@/src/ui/useSnapshot";
 import { useTasks } from "@/src/ui/useTasks";
+import { useReview } from "@/src/ui/useReview";
 import { useTheme } from "@/src/ui/useTheme";
 import { CalendarView } from "@/src/ui/views/Calendar";
 import { CoursesView } from "@/src/ui/views/Courses";
@@ -63,6 +64,7 @@ export default function App() {
    * two different things in two places. `useTasks` is where that holds.
    */
   const tasks = useTasks(snapshot, groups, now);
+  const review = useReview(snapshot, groups, tasks);
 
   const [page, setPage] = useState<Page>(() => {
     const hash = window.location.hash.replace("#", "");
@@ -120,7 +122,15 @@ export default function App() {
             >
               <Icon className="size-[15px]" />
               {label}
-              {id === "today" && tasks.attentionCount > 0 && (
+              {id === "today" && review.count > 0 && (
+                <span
+                  className="ml-auto rounded-full bg-amber-500/20 px-1.5 text-[10.5px] font-semibold text-amber-800 dark:text-amber-300"
+                  title={`${review.count} to review`}
+                >
+                  {review.count}
+                </span>
+              )}
+              {id === "today" && review.count === 0 && tasks.attentionCount > 0 && (
                 <span className="ml-auto text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                   {tasks.attentionCount}
                 </span>
@@ -173,6 +183,7 @@ export default function App() {
                 tasks={tasks}
                 groups={groups}
                 gradescope={snapshot.gradescope}
+                review={review}
                 now={now}
               />
             ) : page === "courses" ? (
@@ -190,6 +201,7 @@ export default function App() {
                 theme={theme}
                 groups={groups}
                 gradescope={snapshot.gradescope}
+                reviewScan={snapshot.reviewScan}
                 onClearLocal={() => {
                   void clearSnapshot().then(refresh);
                 }}

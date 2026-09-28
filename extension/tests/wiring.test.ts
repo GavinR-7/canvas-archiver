@@ -181,3 +181,61 @@ describe("a broken Gradescope session is never silent", () => {
     }
   });
 });
+
+/**
+ * Nothing from the scanner reaches a task list without a human saying yes.
+ *
+ * This is the property the whole "Needs review" design rests on, and it is the one worth
+ * guarding structurally: a shortcut that auto-confirmed high-confidence candidates would
+ * be a small, reasonable-looking change that quietly turns guesses about English into
+ * deadlines. The service worker extracts and stores; only `useReview.confirm` writes.
+ */
+describe("review candidates are never auto-confirmed", () => {
+  it("the service worker does not write tasks from the scan", () => {
+    const source = readFileSync(join(ENTRYPOINTS, "background.ts"), "utf8");
+
+    expect(source).toContain("ruleBasedExtractor");
+    // It may store candidates. It may not create tasks or dismiss on the user's behalf.
+    expect(source).not.toContain("saveOwnTask");
+    expect(source).not.toContain("dismissCandidate");
+  });
+
+  it("only the confirm path creates a task from a candidate", () => {
+    const hook = readFileSync(join(UI_DIR, "useReview.ts"), "utf8");
+    const confirmIndex = hook.indexOf("const confirm");
+    expect(confirmIndex).toBeGreaterThan(-1);
+    // Every write happens at or after `confirm`; nothing writes on load or on render.
+    expect(hook.indexOf("saveOwnTask")).toBeGreaterThan(confirmIndex);
+    expect(hook.indexOf("setDueAtOverride")).toBeGreaterThan(confirmIndex);
+  });
+
+  it("classification happens in the UI, against live tasks", () => {
+    // Freezing it into the snapshot would mean confirming one proposal left the others
+    // stale until the next refresh — including duplicates of the one just accepted.
+    const hook = readFileSync(join(UI_DIR, "useReview.ts"), "utf8");
+    expect(hook).toContain("classifyCandidates");
+    expect(hook).toContain("tasks.all");
+  });
+
+  it("both surfaces surface the review count", () => {
+    for (const path of [
+      join(ENTRYPOINTS, "app", "App.tsx"),
+      join(ENTRYPOINTS, "sidepanel", "App.tsx"),
+    ]) {
+      expect(
+        readFileSync(path, "utf8").includes("useReview"),
+        `${path} does not report anything waiting to be reviewed.`,
+      ).toBe(true);
+    }
+  });
+
+  it("every proposal shows the sentence it came from", () => {
+    // A proposal without its evidence is asking for trust the extractor has not earned.
+    const view = readFileSync(join(UI_DIR, "views", "NeedsReview.tsx"), "utf8");
+    // The sentence, sliced by the parser's own offsets and marked — not re-matched,
+    // which would highlight the wrong date when one appears twice.
+    expect(view).toContain("dateRange.start");
+    expect(view).toContain("dateRange.end");
+    expect(view).toMatch(/<mark/);
+  });
+});

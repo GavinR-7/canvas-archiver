@@ -15,6 +15,7 @@ import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
 import { taskStatus } from "@/src/lib/task-status";
 import { describeDue, formatTime, localDayKey, relativeDay } from "@/src/lib/time";
 import { useTasks } from "@/src/ui/useTasks";
+import { useReview } from "@/src/ui/useReview";
 import type { Task } from "@/src/types/canvas";
 import { courseColor } from "@/src/ui/CoursesTree";
 import {
@@ -55,6 +56,7 @@ export default function App() {
   // The same chokepoint the app uses, so Canvas, Gradescope and manual tasks all
   // appear here without the panel knowing there are three sources.
   const tasks = useTasks(snapshot, groups, now);
+  const review = useReview(snapshot, groups, tasks);
 
   const horizon = now.getTime() + PANEL_DAYS * 86_400_000;
   const due = tasks.upcoming.filter(
@@ -115,6 +117,28 @@ export default function App() {
           <div className="px-3.5"><Spinner label="Loading…" /></div>
         ) : (
           <>
+            {/*
+              A count and a way in, not the list itself.
+              
+              Reviewing a proposal means reading a sentence and editing four fields, and
+              a 320px panel is the wrong place for that — so the panel reports that there
+              is something to do and the app is where it gets done.
+            */}
+            {review.count > 0 && (
+              <button
+                type="button"
+                onClick={openApp}
+                className="mx-3.5 mt-3.5 flex w-[calc(100%-1.75rem)] items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-2 text-left text-[11px] text-amber-900 hover:bg-amber-500/15 dark:text-amber-200"
+              >
+                <AlertIcon className="size-3.5 shrink-0" />
+                <span>
+                  <strong>{review.count}</strong>{" "}
+                  {review.count === 1 ? "date needs" : "dates need"} review
+                </span>
+                <span className="ml-auto font-medium underline underline-offset-2">Open</span>
+              </button>
+            )}
+
             <section className="px-3.5 pt-3.5">
               <SectionLabel right={<span className="text-[11px] text-zinc-400">{due.length}</span>}>
                 Next {PANEL_DAYS} days

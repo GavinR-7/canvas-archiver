@@ -12,6 +12,7 @@
 
 import type { DownloadJob, DownloadRequestItem } from "./downloads";
 import type { GradescopeReport } from "@/src/gradescope/api";
+import type { RawCandidate, ReviewScan } from "@/src/review/types";
 import type { Announcement, CanvasUser, Course, CourseContent, Task } from "@/src/types/canvas";
 
 export type SnapshotErrorKind = "session-expired" | "network" | "other";
@@ -62,6 +63,15 @@ export interface Snapshot {
    * the integration would fail exactly the way it exists to prevent — silently.
    */
   gradescope: GradescopeReport | null;
+  /**
+   * Dates found in prose, before they are compared against what is tracked.
+   *
+   * Raw on purpose. Classification depends on the live task list — which changes when
+   * the user adds an exam by hand, without a word of the prose changing — so it happens
+   * in the UI rather than being frozen into the snapshot here.
+   */
+  reviewCandidates: RawCandidate[];
+  reviewScan: ReviewScan | null;
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
@@ -74,6 +84,8 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   fetchedAt: null,
   error: null,
   gradescope: null,
+  reviewCandidates: [],
+  reviewScan: null,
 };
 
 /** Everything a surface can ask the service worker to do. */

@@ -13,6 +13,7 @@
     "build:load": "wxt build && ../dev/sync-to-windows.sh extension/.output/chrome-mv3 canvas-archiver"
   },
   "dependencies": {
+    "chrono-node": "^2.10.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

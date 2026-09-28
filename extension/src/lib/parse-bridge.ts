@@ -44,7 +44,9 @@ export const PARSE_TARGET = "offscreen-parser" as const;
 export type ParseKind =
   | "gradescope-courses"
   | "gradescope-assignments"
-  | "canvas-file-links";
+  | "canvas-file-links"
+  /** Announcement and page bodies, flattened to prose for the review scanner. */
+  | "html-to-text";
 
 export interface ParseRequest {
   target: typeof PARSE_TARGET;
@@ -57,6 +59,7 @@ export interface ParseResultFor {
   "gradescope-courses": GradescopeCourseParse;
   "gradescope-assignments": GradescopeAssignmentParse;
   "canvas-file-links": FileLinkParse;
+  "html-to-text": { text: string };
 }
 
 /** The offscreen document replies with data or an explanation, never a throw. */
