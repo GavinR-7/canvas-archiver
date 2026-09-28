@@ -118,7 +118,7 @@ export function useDownloadJob(): {
       // Optimistically show the panel, then let polling take over.
       setJob({
         id: "pending", label: request.label, destination: "",
-        total: request.items.length, completed: 0, failures: [],
+        total: request.items.length, completed: 0, skipped: 0, failures: [],
         state: "running", startedAt: new Date().toISOString(),
       });
       void sendMessage(request).then(setJob).catch(() => void poll());

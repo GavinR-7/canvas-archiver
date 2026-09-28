@@ -14,13 +14,15 @@
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
 import { taskStatus } from "@/src/lib/task-status";
 import { describeDue, formatTime, localDayKey, relativeDay } from "@/src/lib/time";
+import { useTasks } from "@/src/ui/useTasks";
 import type { Task } from "@/src/types/canvas";
 import { courseColor } from "@/src/ui/CoursesTree";
 import {
   AlertIcon, ExternalIcon, FileIcon, MegaphoneIcon, PageIcon, RefreshIcon,
 } from "@/src/ui/icons";
 import {
-  Button, CourseDot, EmptyState, ErrorBanner, SectionLabel, Spinner, StatusBadge,
+  Button, CourseDot, EmptyState, ErrorBanner, GradescopeBanner, LateBadge,
+  SectionLabel, Spinner, StatusBadge,
 } from "@/src/ui/primitives";
 import { useCourseGroups } from "@/src/ui/useCourseGroups";
 import { useNow } from "@/src/ui/useNow";
@@ -50,10 +52,12 @@ export default function App() {
   // well. Anything else would make "hidden" mean one thing in the app and
   // another in the panel.
   const groups = useCourseGroups(snapshot.allCourses, now);
+  // The same chokepoint the app uses, so Canvas, Gradescope and manual tasks all
+  // appear here without the panel knowing there are three sources.
+  const tasks = useTasks(snapshot, groups, now);
 
   const horizon = now.getTime() + PANEL_DAYS * 86_400_000;
-  const visibleTasks = snapshot.tasks.filter((task) => !groups.isCourseHidden(task.courseId));
-  const due = visibleTasks.filter(
+  const due = tasks.upcoming.filter(
     (task) => task.dueAt !== null && new Date(task.dueAt).getTime() <= horizon,
   );
 
@@ -91,6 +95,22 @@ export default function App() {
           </div>
         )}
 
+        {/*
+          Never show zero Gradescope tasks silently. For a course that collects
+          everything through Gradescope, a dead session means this list is missing
+          real deadlines while looking complete.
+        */}
+        {snapshot.gradescope &&
+          (snapshot.gradescope.state === "signed-out" ||
+            snapshot.gradescope.state === "error") && (
+            <div className="p-3.5 pb-0">
+              <GradescopeBanner
+                state={snapshot.gradescope.state}
+                message={snapshot.gradescope.message}
+              />
+            </div>
+          )}
+
         {loading ? (
           <div className="px-3.5"><Spinner label="Loading…" /></div>
         ) : (
@@ -110,12 +130,15 @@ export default function App() {
                     </p>
                     {dayTasks.map((task) => {
                       const status = taskStatus(task, now);
+                      // A manual task has no page anywhere, so the row is a div.
+                      // An <a> with an empty href navigates to the panel itself.
+                      const Row = task.htmlUrl ? "a" : "div";
                       return (
-                        <a
+                        <Row
                           key={task.id}
-                          href={task.htmlUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                          {...(task.htmlUrl
+                            ? { href: task.htmlUrl, target: "_blank", rel: "noreferrer" }
+                            : {})}
                           className="-mx-2 flex items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
                         >
                           <time
@@ -129,15 +152,19 @@ export default function App() {
                             <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                               <CourseDot color={courseColor(task.courseId)} />
                               <span className="font-semibold text-zinc-600 dark:text-zinc-300">
-                                {task.courseCode || task.courseName}
+                                {task.courseCode || task.courseName || "No course"}
                               </span>
                               {task.pointsPossible !== null && ` · ${task.pointsPossible} pts`}
+                              {task.manual?.location && ` · ${task.manual.location}`}
                             </span>
                           </span>
-                          {(status === "due-soon" || status === "overdue" ||
-                            status === "missing" || status === "submitted" ||
-                            status === "graded") && <StatusBadge status={status} />}
-                        </a>
+                          <span className="flex shrink-0 items-center gap-1">
+                            {task.submission?.late && <LateBadge />}
+                            {status !== "upcoming" && status !== "no-due-date" && (
+                              <StatusBadge status={status} />
+                            )}
+                          </span>
+                        </Row>
                       );
                     })}
                   </div>
@@ -182,27 +209,13 @@ export default function App() {
               )}
             </section>
 
-            {visibleTasks.some((task) => {
-              const status = taskStatus(task, now);
-              return status === "overdue" || status === "missing";
-            }) && (
+            {tasks.late.length > 0 && (
               <p className="mx-3.5 mt-4 flex items-start gap-2 rounded-md bg-red-500/5 p-2.5 text-[11px] text-red-700 dark:text-red-300">
                 <AlertIcon className="mt-px size-3.5" />
                 <span>
-                  {(() => {
-                    const late = visibleTasks.filter((task) => {
-                      const s = taskStatus(task, now);
-                      return s === "overdue" || s === "missing";
-                    });
-                    const first = late[0];
-                    return (
-                      <>
-                        <strong>{late.length}</strong>{" "}
-                        {late.length === 1 ? "item is" : "items are"} overdue
-                        {first?.dueAt && <> · {describeDue(first.dueAt, now)}</>}
-                      </>
-                    );
-                  })()}
+                  <strong>{tasks.late.length}</strong>{" "}
+                  {tasks.late.length === 1 ? "item is" : "items are"} overdue
+                  {tasks.late[0]?.dueAt && <> · {describeDue(tasks.late[0].dueAt, now)}</>}
                 </span>
               </p>
             )}

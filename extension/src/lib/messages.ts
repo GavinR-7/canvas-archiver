@@ -10,7 +10,8 @@
  * asks for a download job cannot accidentally treat the answer as a snapshot.
  */
 
-import type { DownloadJob } from "./downloads";
+import type { DownloadJob, DownloadRequestItem } from "./downloads";
+import type { GradescopeReport } from "@/src/gradescope/api";
 import type { Announcement, CanvasUser, Course, CourseContent, Task } from "@/src/types/canvas";
 
 export type SnapshotErrorKind = "session-expired" | "network" | "other";
@@ -52,6 +53,15 @@ export interface Snapshot {
   /** When this data was fetched from Canvas. ISO 8601 UTC. */
   fetchedAt: string | null;
   error: SnapshotError | null;
+  /**
+   * How the Gradescope read went, always present.
+   *
+   * A field rather than an absence, because the states must be distinguishable:
+   * `"signed-out"` has to produce a banner, and `"connected"` with no tasks is a
+   * genuinely clear fortnight. If those two collapsed into "no Gradescope tasks"
+   * the integration would fail exactly the way it exists to prevent — silently.
+   */
+  gradescope: GradescopeReport | null;
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
@@ -63,6 +73,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   lastLookedAt: null,
   fetchedAt: null,
   error: null,
+  gradescope: null,
 };
 
 /** Everything a surface can ask the service worker to do. */
@@ -78,8 +89,14 @@ export type Request =
       label: string;
       term: string;
       course: string;
-      module: string | null;
-      items: { fileId: number; title: string }[];
+      /**
+       * Each item carries its own folder, which is what lets one job write into
+       * several module directories. A single job-wide folder made a structured
+       * course download impossible to express.
+       */
+      items: DownloadRequestItem[];
+      /** Re-download even what the record says is already on disk. */
+      force?: boolean;
     }
   | { type: "GET_DOWNLOAD_JOB" }
   | { type: "CANCEL_DOWNLOAD" }

@@ -14,7 +14,7 @@
  *   way. This is the big difference from the Python client, where the bearer
  *   header travels with whatever URL it is given.
  * - **CORS would block reading the response**, since `host_permissions` covers
- *   only Canvas.
+ *   only Canvas and Gradescope.
  *
  * What remains, and why this module exists anyway:
  *
@@ -24,14 +24,22 @@
  *   request to a host the user is logged into carries *that* site's session —
  *   an authenticated action on a third party, triggered by Canvas.
  * - **Defence in depth is nearly free here.** One comparison per request.
+ *
+ * The comparison itself lives in `lib/origin-guard.ts`, shared with Gradescope.
+ * This module keeps the Canvas-specific default and the Canvas error type.
  */
 
 import { CanvasError } from "./errors";
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
+import { assertOrigin } from "@/src/lib/origin-guard";
 
-/** Hosts allowed to use plain HTTP, so tests can run against a local stub. */
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
+/**
+ * A scope violation, in the Canvas error family.
+ *
+ * Deliberately a `CanvasError`: the client and `api.ts` both discriminate on
+ * that family, and a scope failure must be caught by the same handling as any
+ * other refusal to talk to Canvas.
+ */
 export class CredentialScopeError extends CanvasError {
   constructor(message: string) {
     super(message);
@@ -42,39 +50,20 @@ export class CredentialScopeError extends CanvasError {
 /**
  * Confirm `url` is safe to send a credentialed request to. Returns it.
  *
- * Compares scheme, host **and port**. Subdomains are rejected: an origin is an
- * exact triple, and `evil.canvas.cornell.edu` is not `canvas.cornell.edu`.
- *
- * @throws {CredentialScopeError} if the target is anything else.
+ * @throws {CredentialScopeError} if the target is anything but Canvas.
  */
 export function assertCanvasOrigin(
   url: string,
   expectedOrigin: string = DEFAULT_CANVAS_ORIGIN,
 ): string {
-  let parsed: URL;
-  let expected: URL;
   try {
-    parsed = new URL(url);
-    expected = new URL(expectedOrigin);
-  } catch {
-    throw new CredentialScopeError(`Refusing to request a malformed URL: ${url}`);
-  }
-
-  if (parsed.protocol !== "https:" && !LOOPBACK_HOSTS.has(parsed.hostname)) {
+    return assertOrigin(url, expectedOrigin, "Canvas");
+  } catch (error) {
     throw new CredentialScopeError(
-      `Refusing to send credentials over ${parsed.protocol}// to ${parsed.hostname}.`,
+      error instanceof Error
+        ? `${error.message} This can happen if a pagination link points ` +
+          `off-host, which a healthy Canvas does not do.`
+        : String(error),
     );
   }
-
-  // `URL.origin` already normalises the default port away and lower-cases the
-  // host, so comparing origins covers scheme, host and port in one step.
-  if (parsed.origin !== expected.origin) {
-    throw new CredentialScopeError(
-      `Refusing to send Canvas credentials to ${parsed.origin} — ` +
-        `configured Canvas is ${expected.origin}. This can happen if a ` +
-        `pagination link points off-host, which a healthy Canvas does not do.`,
-    );
-  }
-
-  return url;
 }

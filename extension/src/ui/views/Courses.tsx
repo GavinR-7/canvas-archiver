@@ -15,6 +15,7 @@ import {
 import { Button, CourseDot, EmptyState, OpenInCanvas, SectionLabel } from "../primitives";
 import type { useCourseGroups } from "../useCourseGroups";
 import type { useDownloadJob } from "../useSnapshot";
+import type { DownloadRecordState } from "../useDownloadRecord";
 
 /**
  * Progress panel.
@@ -63,6 +64,13 @@ function DownloadPanel({
         </span>
         <span className="ml-auto tabular-nums text-zinc-500">
           {job.completed} of {job.total}
+          {/*
+            Skipped files are reported, never silent. A course download that
+            finishes instantly having written nothing looks broken unless it says
+            why — "24 already downloaded" is the difference between a no-op and a
+            bug.
+          */}
+          {job.skipped > 0 && ` · ${job.skipped} already downloaded`}
         </span>
         {running && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
         <Button variant="ghost" onClick={onDismiss} title="Dismiss">
@@ -104,11 +112,12 @@ function DownloadPanel({
 }
 
 export function CoursesView({
-  snapshot, groups, downloads, isNew,
+  snapshot, groups, downloads, record, isNew,
 }: {
   snapshot: Snapshot;
   groups: ReturnType<typeof useCourseGroups>;
   downloads: ReturnType<typeof useDownloadJob>;
+  record: DownloadRecordState;
   isNew: (at: string | null) => boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -138,23 +147,17 @@ export function CoursesView({
   const callbacks: TreeCallbacks = {
     busy: downloads.busy,
     isNew,
-    onDownloadFile: (file, course, module) =>
-      downloads.start({
-        type: "START_DOWNLOAD",
-        label: file.title,
-        term: termOf(course),
-        course: course.courseCode || course.name,
-        module,
-        items: [file],
-      }),
-    onDownloadMany: (items, course, module, label) =>
+    downloadedPath: record.pathFor,
+    // One callback for every download. The term and course are the only parts the
+    // view supplies; the folder below them travels with each item.
+    onDownload: (items, course, label, force) =>
       downloads.start({
         type: "START_DOWNLOAD",
         label,
         term: termOf(course),
         course: course.courseCode || course.name,
-        module,
         items,
+        force,
       }),
   };
 
@@ -229,8 +232,18 @@ export function CoursesView({
                       onClick={() => {
                         const course = groups.current.find((c) => c.id === hit.courseId);
                         if (course) {
-                          callbacks.onDownloadFile(
-                            { fileId: hit.fileId as number, title: hit.title }, course, null,
+                          callbacks.onDownload(
+                            [{
+                              fileId: hit.fileId as number,
+                              title: hit.title,
+                              // A hit downloaded from search results keeps the
+                              // context it was found in, so it lands where it
+                              // would have from the tree.
+                              folder: hit.context.split(" · ").slice(0, 2),
+                              updatedAt: hit.postedAt,
+                            }],
+                            course,
+                            hit.title,
                           );
                         }
                       }}

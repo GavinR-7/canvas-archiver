@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Canvas Archiver parser</title>
+    <!--
+      An offscreen document: a real extension page with a DOM that the user never
+      sees. It exists for one reason — `DOMParser` — because the MV3 service
+      worker has none, and both Gradescope's pages and Canvas page bodies are HTML
+      that has to be read with selectors rather than regular expressions.
+
+      Deliberately empty. It renders nothing, has no styles and loads no
+      framework; the whole page is one message listener.
+    -->
+  </head>
+  <body>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -16,7 +16,11 @@
  * retrofitted later.
  */
 
-import type { IsoTimestamp, TaskKind } from "./canvas";
+import type { IsoTimestamp } from "./canvas";
+
+/** Kinds a user may pick when entering a task by hand. */
+export const MANUAL_TASK_KINDS = ["exam", "quiz", "assignment", "other"] as const;
+export type ManualTaskKind = (typeof MANUAL_TASK_KINDS)[number];
 
 /**
  * A stable, type-qualified key for anything personalisable.
@@ -53,19 +57,47 @@ export interface Personalisation {
   pinned?: boolean;
   /** Colour override for a course dot. */
   color?: string;
+  /**
+   * Which Gradescope course this Canvas course corresponds to.
+   *
+   * Three distinct states, and the difference matters. `undefined` means "match
+   * it automatically", which is the default and what almost every course wants.
+   * A string id is a manual override. Explicit `null` means "this course has no
+   * Gradescope counterpart" — a real answer, and the only way to silence a wrong
+   * automatic match without inventing a second flag.
+   */
+  gradescopeCourseId?: string | null;
 }
 
-/** A task the user created, with no Canvas counterpart. */
+/**
+ * A task the user created, with no Canvas counterpart.
+ *
+ * The obvious case is an exam: Cornell announces one in lecture, it exists on no
+ * Canvas page, and it is the most important date of the term. Canvas cannot be
+ * told about it — this extension never writes — so it lives here.
+ *
+ * Stored in the personal layer, which means it survives `Clear local data` and
+ * every refresh: the Canvas mirror is disposable, this is not.
+ */
 export interface OwnTask {
   id: string;
   title: string;
+  /** Stored as ISO UTC, exactly like Canvas's, so one code path renders both. */
   dueAt: IsoTimestamp | null;
-  /** Optional association with a Canvas course. */
+  /** Optional association with a Canvas course, for the colour and the label. */
   courseId: number | null;
-  /** Mirrors Canvas task kinds so both can share one list. */
-  kind: TaskKind | "note";
+  kind: ManualTaskKind;
+  /** Where it happens — a lecture hall, a Zoom link. Optional and free text. */
+  location: string | null;
+  notes: string | null;
   done: boolean;
   createdAt: IsoTimestamp;
+  updatedAt: IsoTimestamp;
+}
+
+/** A task kind is only editable when it is one of the manual ones. */
+export function isManualTaskKind(value: string): value is ManualTaskKind {
+  return (MANUAL_TASK_KINDS as readonly string[]).includes(value);
 }
 
 export interface PersonalLayer {

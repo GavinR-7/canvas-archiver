@@ -1,6 +1,7 @@
 import { defineConfig } from "wxt";
 import tailwindcss from "@tailwindcss/vite";
 import { hostPermissions } from "./src/config/canvas";
+import { gradescopeHostPermissions } from "./src/config/gradescope";
 
 /**
  * WXT generates `manifest.json` from this object plus the files in
@@ -38,11 +39,28 @@ export default defineConfig({
      *                 pending timer dies with it. Alarms are owned by the
      *                 browser and wake the worker when they come due.
      *
+     * - `offscreen` — required to create the hidden page that parses HTML. The
+     *                 service worker has no `DOMParser`, and both Gradescope's
+     *                 server-rendered pages and Canvas page bodies have to be read
+     *                 with selectors. The alternatives were a content script,
+     *                 which needs an open tab and so cannot serve a background
+     *                 refresh, or a bundled HTML parser, which is a runtime
+     *                 dependency in the path of everything we parse.
+     *
      * Note what is absent: no `tabs` (opening our own page needs no permission),
-     * no `webRequest`, no `<all_urls>`, no `scripting`.
+     * no `webRequest`, no `<all_urls>`, no `scripting`, and no `cookies` — the
+     * result of a fetch *is* the session test, so reading the cookie jar would add
+     * reach without adding information.
      */
-    permissions: ["storage", "sidePanel", "downloads", "alarms"],
-    host_permissions: hostPermissions,
+    permissions: ["storage", "sidePanel", "downloads", "alarms", "offscreen"],
+    /**
+     * Two origins, both exact.
+     *
+     * Gradescope is `www.gradescope.com` only. The apex redirects there — measured
+     * — so every URL is canonicalised to `www` before the fetch and the apex is
+     * never a request target, which is why it needs no permission of its own.
+     */
+    host_permissions: [...hostPermissions, ...gradescopeHostPermissions],
     action: {
       default_title: "Canvas Archiver",
     },

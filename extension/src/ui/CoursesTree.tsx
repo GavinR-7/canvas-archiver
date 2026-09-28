@@ -16,7 +16,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { filesInCourse, filesInModule } from "@/src/canvas/search";
+import { filesInCourse, filesInModule, type DownloadableFile } from "@/src/canvas/search";
 import { formatBytes } from "@/src/lib/format";
 import { formatDay } from "@/src/lib/time";
 import type {
@@ -28,6 +28,7 @@ import type {
   ModuleItem,
 } from "@/src/types/canvas";
 import {
+  CheckIcon,
   ChevronIcon,
   DownloadIcon,
   EyeOffIcon,
@@ -44,18 +45,60 @@ export function courseColor(courseId: number): string {
 }
 
 export interface TreeCallbacks {
-  /** Download one file. */
-  onDownloadFile: (file: { fileId: number; title: string }, course: Course, module: string | null) => void;
-  /** Download everything under a module, or a whole course when `module` is null. */
-  onDownloadMany: (
-    items: { fileId: number; title: string }[],
-    course: Course,
-    module: string | null,
-    label: string,
-  ) => void;
+  /**
+   * Download a set of files.
+   *
+   * One callback for one file or four hundred, because each item now carries its
+   * own `folder`. The old pair of callbacks existed only because a job had a
+   * single folder, which is exactly why a course download could not preserve
+   * structure.
+   */
+  onDownload: (items: DownloadableFile[], course: Course, label: string, force?: boolean) => void;
   /** Whether something was added since the user last looked. */
   isNew: (at: string | null) => boolean;
+  /** Where a file already is on disk, or `null` if it is not. */
+  downloadedPath: (fileId: number) => string | null;
   busy: boolean;
+}
+
+/** Row action for a file: download it, or say it is already here. */
+function FileActions({
+  file,
+  course,
+  callbacks,
+}: {
+  file: DownloadableFile;
+  course: Course;
+  callbacks: TreeCallbacks;
+}) {
+  const existing = callbacks.downloadedPath(file.fileId);
+
+  if (existing) {
+    return (
+      <Button
+        variant="ghost"
+        // The path is the useful part of "already downloaded" — it answers the
+        // question the label provokes, which is "where?".
+        title={`Already downloaded to ${existing}. Click to download it again.`}
+        disabled={callbacks.busy}
+        onClick={() => callbacks.onDownload([file], course, file.title, true)}
+      >
+        <CheckIcon className="size-[13px] text-emerald-600 dark:text-emerald-400" />
+        <span className="hidden sm:inline">Downloaded</span>
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      title={`Download ${file.title}`}
+      disabled={callbacks.busy}
+      onClick={() => callbacks.onDownload([file], course, file.title)}
+    >
+      <DownloadIcon className="size-[14px]" />
+    </Button>
+  );
 }
 
 // --------------------------------------------------------------------------
@@ -63,18 +106,21 @@ export interface TreeCallbacks {
 // --------------------------------------------------------------------------
 
 function ItemRow({
-  item, course, moduleName, callbacks,
+  item, course, folder, callbacks,
 }: {
   item: ModuleItem;
   course: Course;
-  moduleName: string | null;
+  /** Folder segments this row's files belong in: module, then any SubHeader. */
+  folder: string[];
   callbacks: TreeCallbacks;
 }) {
   const details = item.details;
   const posted = details?.createdAt ?? details?.updatedAt ?? null;
   const isFile = item.type === "File" && item.contentId !== null;
+  const embedded = item.embeddedFiles ?? [];
 
   return (
+    <>
     <li
       className="group flex items-center gap-2 rounded py-1 pr-1 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
       // Canvas's own indent level, 0–5. Rendered rather than flattened, because
@@ -109,26 +155,69 @@ function ItemRow({
         </span>
       )}
 
+      {/*
+        A count of files hiding inside the row. ECE 3250's pages each hold one or
+        two PDFs, and without this the row looks like a page with nothing in it.
+      */}
+      {embedded.length > 0 && (
+        <span className="shrink-0 text-[11px] text-zinc-400">
+          {embedded.length} {embedded.length === 1 ? "file" : "files"}
+        </span>
+      )}
+
       <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <OpenInCanvas href={item.htmlUrl} label={isFile ? "Preview" : "Open in Canvas"} />
         {isFile && (
-          <Button
-            variant="ghost"
-            title={`Download ${item.title}`}
-            disabled={callbacks.busy}
-            onClick={() =>
-              callbacks.onDownloadFile(
-                { fileId: item.contentId as number, title: item.title },
-                course,
-                moduleName,
-              )
-            }
-          >
-            <DownloadIcon className="size-[14px]" />
-          </Button>
+          <FileActions
+            file={{
+              fileId: item.contentId as number,
+              title: details?.displayName || item.title,
+              folder,
+              updatedAt: details?.updatedAt ?? details?.createdAt ?? null,
+            }}
+            course={course}
+            callbacks={callbacks}
+          />
         )}
       </span>
     </li>
+
+    {/*
+      Files linked from inside the page body, shown as children of the page they
+      came from. Nested rather than flattened into the module, because the page is
+      how the instructor grouped them and that grouping is the only context these
+      files have.
+    */}
+    {embedded.map((file) => (
+      <li
+        key={`${item.id}-${file.fileId}`}
+        className="group flex items-center gap-2 rounded py-1 pr-1 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
+        style={{ paddingLeft: `${8 + (item.indent + 1) * 14}px` }}
+      >
+        <span className="text-zinc-400 dark:text-zinc-500">
+          <ModuleItemIcon type="File" className="size-[15px]" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-600 dark:text-zinc-400">
+          {file.filename || file.title}
+        </span>
+        <span className="hidden shrink-0 text-[10.5px] text-zinc-400 sm:inline">
+          in this page
+        </span>
+        <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <FileActions
+            file={{
+              fileId: file.fileId,
+              title: file.filename || file.title,
+              folder,
+              updatedAt: details?.updatedAt ?? null,
+            }}
+            course={course}
+            callbacks={callbacks}
+          />
+        </span>
+      </li>
+    ))}
+    </>
   );
 }
 
@@ -141,7 +230,13 @@ function ModuleBlock({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const files = useMemo(() => filesInModule(module), [module]);
+  // `includeModuleSegment: false` — the user asked for *this* module, so its files
+  // go straight into the course folder's module directory rather than into a
+  // folder named after the module inside itself.
+  const files = useMemo(
+    () => filesInModule(module, { includeModuleSegment: false }),
+    [module],
+  );
 
   return (
     <div className="border-t border-zinc-200 first:border-t-0 dark:border-zinc-800">
@@ -174,7 +269,13 @@ function ModuleBlock({
             variant="ghost"
             title={`Download ${files.length} file(s) from ${module.name}`}
             disabled={callbacks.busy}
-            onClick={() => callbacks.onDownloadMany(files, course, module.name, module.name)}
+            onClick={() =>
+              callbacks.onDownload(
+                files.map((file) => ({ ...file, folder: [module.name, ...file.folder] })),
+                course,
+                module.name,
+              )
+            }
           >
             <DownloadIcon className="size-[14px]" />
           </Button>
@@ -206,7 +307,13 @@ function ModuleBlock({
                     key={item.id}
                     item={item}
                     course={course}
-                    moduleName={module.name}
+                    folder={[
+                      module.name,
+                      // A SubHeader becomes a subfolder, which is what makes
+                      // ECE 3140's "Lecture Slides:" a directory rather than a
+                      // prefix on forty filenames.
+                      ...(section.header ? [section.header.title] : []),
+                    ]}
                     callbacks={callbacks}
                   />
                 ))}
@@ -224,11 +331,12 @@ function ModuleBlock({
 // --------------------------------------------------------------------------
 
 function FileRow({
-  file, course, folderName, callbacks,
+  file, course, folder, callbacks,
 }: {
   file: CourseFile;
   course: Course;
-  folderName: string | null;
+  /** Folder segments, mirroring the Files-tab path this file sits at. */
+  folder: string[];
   callbacks: TreeCallbacks;
 }) {
   const posted = file.createdAt ?? file.updatedAt;
@@ -253,28 +361,30 @@ function FileRow({
       </span>
       <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <OpenInCanvas href={file.htmlUrl} label="Preview" />
-        <Button
-          variant="ghost"
-          title={`Download ${file.displayName}`}
-          disabled={callbacks.busy}
-          onClick={() =>
-            callbacks.onDownloadFile({ fileId: file.id, title: file.displayName }, course, folderName)
-          }
-        >
-          <DownloadIcon className="size-[14px]" />
-        </Button>
+        <FileActions
+          file={{
+            fileId: file.id,
+            title: file.displayName,
+            folder,
+            updatedAt: file.updatedAt ?? file.createdAt,
+          }}
+          course={course}
+          callbacks={callbacks}
+        />
       </span>
     </li>
   );
 }
 
 function FolderBlock({
-  node, course, callbacks, depth,
+  node, course, callbacks, depth, path = [],
 }: {
   node: FolderNode;
   course: Course;
   callbacks: TreeCallbacks;
   depth: number;
+  /** Folder names from the root down to this node, excluding the root itself. */
+  path?: string[];
 }) {
   const [open, setOpen] = useState(depth === 0);
 
@@ -301,12 +411,13 @@ function FolderBlock({
           <ul className="ml-[30px] border-l border-zinc-200 dark:border-zinc-800">
             {node.files.map((file) => (
               <FileRow key={file.id} file={file} course={course}
-                       folderName={node.folder.name} callbacks={callbacks} />
+                       folder={path} callbacks={callbacks} />
             ))}
           </ul>
           {node.folders.map((child) => (
             <FolderBlock key={child.folder.id} node={child} course={course}
-                         callbacks={callbacks} depth={depth + 1} />
+                         callbacks={callbacks} depth={depth + 1}
+                         path={[...path, child.folder.name]} />
           ))}
         </>
       )}
@@ -427,9 +538,11 @@ export function CourseBlock({
         {allFiles.length > 0 && (
           <Button
             disabled={callbacks.busy}
-            title={`Download all ${allFiles.length} files`}
+            // Each file already carries its module and SubHeader, so this one
+            // button reproduces the whole course structure on disk.
+            title={`Download all ${allFiles.length} files, keeping the module structure`}
             onClick={() =>
-              callbacks.onDownloadMany(allFiles, course, null, course.courseCode || course.name)
+              callbacks.onDownload(allFiles, course, course.courseCode || course.name)
             }
           >
             <DownloadIcon className="size-[14px]" />

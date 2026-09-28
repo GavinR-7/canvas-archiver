@@ -10,19 +10,21 @@
  * belongs here and not in the side panel.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
+import { clearRecord } from "@/src/lib/download-record";
 import { sendMessage } from "@/src/lib/messages";
 import { clearSnapshot } from "@/src/lib/storage";
-import { taskStatus } from "@/src/lib/task-status";
 import { relativeDistance } from "@/src/lib/time";
 import {
   BooksIcon, CalendarIcon, ClockIcon, RefreshIcon, SettingsIcon,
 } from "@/src/ui/icons";
 import { Button, ErrorBanner, Spinner } from "@/src/ui/primitives";
 import { useCourseGroups } from "@/src/ui/useCourseGroups";
+import { useDownloadRecord } from "@/src/ui/useDownloadRecord";
 import { useNow } from "@/src/ui/useNow";
 import { useDownloadJob, useNewItems, useSnapshot } from "@/src/ui/useSnapshot";
+import { useTasks } from "@/src/ui/useTasks";
 import { useTheme } from "@/src/ui/useTheme";
 import { CalendarView } from "@/src/ui/views/Calendar";
 import { CoursesView } from "@/src/ui/views/Courses";
@@ -50,8 +52,17 @@ export default function App() {
   const now = useNow();
   const theme = useTheme();
   const downloads = useDownloadJob();
+  const record = useDownloadRecord();
   const { isNew } = useNewItems(snapshot);
   const groups = useCourseGroups(snapshot.allCourses, now);
+  /**
+   * Every task, from all three sources, filtered and sorted once.
+   *
+   * Hiding a course hides its work everywhere, not just in the course list — a
+   * hidden course that still contributed items to Today would make "hidden" mean
+   * two different things in two places. `useTasks` is where that holds.
+   */
+  const tasks = useTasks(snapshot, groups, now);
 
   const [page, setPage] = useState<Page>(() => {
     const hash = window.location.hash.replace("#", "");
@@ -76,21 +87,6 @@ export default function App() {
   useEffect(() => {
     void sendMessage({ type: "MARK_LOOKED" }).catch(() => {});
   }, []);
-
-  /**
-   * Hiding a course hides its work everywhere, not just in the course list.
-   * A hidden course that still contributed items to Today would make "hidden"
-   * mean two different things in two places.
-   */
-  const tasks = useMemo(
-    () => snapshot.tasks.filter((task) => !groups.isCourseHidden(task.courseId)),
-    [snapshot.tasks, groups],
-  );
-
-  const attention = tasks.filter((task) => {
-    const status = taskStatus(task, now);
-    return status === "overdue" || status === "missing" || status === "due-soon";
-  }).length;
 
   const subtitle =
     page === "today"
@@ -124,9 +120,9 @@ export default function App() {
             >
               <Icon className="size-[15px]" />
               {label}
-              {id === "today" && attention > 0 && (
+              {id === "today" && tasks.attentionCount > 0 && (
                 <span className="ml-auto text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                  {attention}
+                  {tasks.attentionCount}
                 </span>
               )}
               {id === "courses" && (
@@ -173,17 +169,32 @@ export default function App() {
             {loading ? (
               <Spinner label="Loading your courses…" />
             ) : page === "today" ? (
-              <TodayView tasks={tasks} now={now} />
+              <TodayView
+                tasks={tasks}
+                groups={groups}
+                gradescope={snapshot.gradescope}
+                now={now}
+              />
             ) : page === "courses" ? (
-              <CoursesView snapshot={snapshot} groups={groups} downloads={downloads} isNew={isNew} />
+              <CoursesView
+                snapshot={snapshot}
+                groups={groups}
+                downloads={downloads}
+                record={record}
+                isNew={isNew}
+              />
             ) : page === "calendar" ? (
               <CalendarView />
             ) : (
               <SettingsView
                 theme={theme}
                 groups={groups}
+                gradescope={snapshot.gradescope}
                 onClearLocal={() => {
                   void clearSnapshot().then(refresh);
+                }}
+                onClearDownloadRecord={() => {
+                  void clearRecord();
                 }}
               />
             )}

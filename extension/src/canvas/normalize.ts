@@ -196,6 +196,7 @@ export function normalizePlannerItem(
     id: `${kind}:${canvasId}`,
     canvasId,
     kind,
+    source: "canvas",
     title: str(plannable["title"]) || str(raw["plannable_type"]) || "Untitled",
     htmlUrl: absoluteUrl(raw["html_url"]),
     courseId,
@@ -204,6 +205,8 @@ export function normalizePlannerItem(
     dueAt,
     unlockAt: iso(plannable["unlock_at"]),
     lockAt: iso(plannable["lock_at"]),
+    // Canvas has no concept of a separate late deadline. Gradescope does.
+    lateDueAt: null,
     allDay: bool(plannable["all_day"]),
     pointsPossible: num(plannable["points_possible"]),
     submissionTypes,

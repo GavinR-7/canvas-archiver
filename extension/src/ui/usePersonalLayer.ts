@@ -8,7 +8,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { loadLayer, saveLayer, withPersonalisation } from "@/src/lib/overlay-store";
-import { EMPTY_PERSONAL_LAYER, entityKey, type PersonalLayer } from "@/src/types/overlay";
+import {
+  EMPTY_PERSONAL_LAYER,
+  entityKey,
+  type OwnTask,
+  type PersonalLayer,
+} from "@/src/types/overlay";
 
 export interface PersonalLayerState {
   layer: PersonalLayer;
@@ -18,6 +23,16 @@ export interface PersonalLayerState {
   /** Persist an explicit course order. Ids not listed keep their Canvas position. */
   setCourseOrder: (courseIds: number[]) => void;
   clearCourseOrder: () => void;
+  /**
+   * Set or clear the Gradescope course this Canvas course maps to.
+   *
+   * `undefined` restores automatic matching; `null` asserts "no Gradescope
+   * course", which is how a wrong automatic match is silenced.
+   */
+  setGradescopeCourse: (courseId: number, gradescopeCourseId: string | null | undefined) => void;
+  saveOwnTask: (task: OwnTask) => void;
+  deleteOwnTask: (ownTaskId: string) => void;
+  setOwnTaskDone: (ownTaskId: string, done: boolean) => void;
 }
 
 export function usePersonalLayer(): PersonalLayerState {
@@ -71,5 +86,68 @@ export function usePersonalLayer(): PersonalLayerState {
     });
   }, []);
 
-  return { layer, ready, setCourseHidden, setCourseOrder, clearCourseOrder };
+  const setGradescopeCourse = useCallback(
+    (courseId: number, gradescopeCourseId: string | null | undefined) => {
+      setLayer((current) => {
+        const next = withPersonalisation(current, entityKey.course(courseId), {
+          gradescopeCourseId,
+        });
+        void saveLayer(next).catch(() => {});
+        return next;
+      });
+    },
+    [],
+  );
+
+  /** Insert or replace by id, so the same function serves Add and Edit. */
+  const saveOwnTask = useCallback((task: OwnTask) => {
+    setLayer((current) => {
+      const existing = current.ownTasks.findIndex((candidate) => candidate.id === task.id);
+      const ownTasks = [...current.ownTasks];
+      if (existing === -1) ownTasks.push(task);
+      else ownTasks[existing] = task;
+
+      const next = { ...current, ownTasks };
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const deleteOwnTask = useCallback((ownTaskId: string) => {
+    setLayer((current) => {
+      const next = {
+        ...current,
+        ownTasks: current.ownTasks.filter((task) => task.id !== ownTaskId),
+      };
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const setOwnTaskDone = useCallback((ownTaskId: string, done: boolean) => {
+    setLayer((current) => {
+      const next = {
+        ...current,
+        ownTasks: current.ownTasks.map((task) =>
+          task.id === ownTaskId
+            ? { ...task, done, updatedAt: new Date().toISOString() }
+            : task,
+        ),
+      };
+      void saveLayer(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  return {
+    layer,
+    ready,
+    setCourseHidden,
+    setCourseOrder,
+    clearCourseOrder,
+    setGradescopeCourse,
+    saveOwnTask,
+    deleteOwnTask,
+    setOwnTaskDone,
+  };
 }

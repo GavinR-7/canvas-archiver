@@ -94,8 +94,13 @@ describe("course list wiring", () => {
  *
  * The failure this guards against is subtle: a course list that respects the
  * overlay while Today and the side panel quietly go on listing that course's
- * assignments, so "hidden" means two different things in two places. Both task
- * surfaces have to consult `isCourseHidden`.
+ * assignments, so "hidden" means two different things in two places.
+ *
+ * The filter now lives in `useTasks` rather than in each surface, so the chain is
+ * checked in two links: every task surface goes through the hook, and the hook
+ * consults `isCourseHidden`. Both halves are needed — checking only the first
+ * would pass if the hook stopped filtering, and checking only the second would
+ * pass if no surface called it, which is precisely the bug that shipped once.
  */
 describe("hidden courses are hidden everywhere", () => {
   const TASK_SURFACES = [
@@ -104,19 +109,75 @@ describe("hidden courses are hidden everywhere", () => {
   ];
 
   it.each(TASK_SURFACES.map((p) => [p.split("/").slice(-2).join("/"), p]))(
-    "%s filters tasks through isCourseHidden",
+    "%s reads tasks through useTasks",
     (_label, path) => {
       const source = readFileSync(path, "utf8");
       expect(
-        source.includes("isCourseHidden"),
-        `${path} renders tasks but never consults isCourseHidden, so a hidden ` +
-          `course would still show its assignments here.`,
+        source.includes("useTasks"),
+        `${path} renders tasks but does not go through useTasks, so hidden ` +
+          `courses, manual tasks and the due-date sort would each be its own ` +
+          `local decision here.`,
       ).toBe(true);
     },
   );
 
-  it("does not pass the unfiltered task list straight to a view", () => {
-    const source = readFileSync(join(ENTRYPOINTS, "app", "App.tsx"), "utf8");
-    expect(source).not.toMatch(/tasks=\{snapshot\.tasks\}/);
+  it("useTasks applies the hidden-course filter", () => {
+    const source = readFileSync(join(UI_DIR, "useTasks.ts"), "utf8");
+    expect(
+      source.includes("isCourseHidden"),
+      "useTasks is the only thing filtering tasks, and it no longer consults " +
+        "isCourseHidden — a hidden course would show its assignments everywhere.",
+    ).toBe(true);
+  });
+
+  it("useTasks includes the user's own tasks", () => {
+    // Manual tasks live in the personal layer, not the snapshot. If the merge is
+    // dropped they vanish silently: the snapshot still renders, just without them.
+    const source = readFileSync(join(UI_DIR, "useTasks.ts"), "utf8");
+    expect(source).toContain("ownTasks");
+  });
+
+  it("no surface renders the unfiltered task list", () => {
+    for (const path of TASK_SURFACES) {
+      const source = readFileSync(path, "utf8");
+      expect(source, `${path} passes snapshot.tasks straight to a view`)
+        .not.toMatch(/tasks=\{snapshot\.tasks\}/);
+    }
+  });
+});
+
+/**
+ * A Gradescope failure must be visible on both task surfaces.
+ *
+ * This is the integration's whole safety property. Some courses keep every
+ * assignment on Gradescope, so a dead session means real deadlines are missing
+ * from a list that still looks complete — and an empty list is indistinguishable
+ * from a clear week. If the banner is ever dropped from a surface, that surface
+ * starts lying by omission.
+ */
+describe("a broken Gradescope session is never silent", () => {
+  const TASK_SURFACES = [
+    join(ENTRYPOINTS, "sidepanel", "App.tsx"),
+    join(UI_DIR, "views", "Today.tsx"),
+  ];
+
+  it.each(TASK_SURFACES.map((p) => [p.split("/").slice(-2).join("/"), p]))(
+    "%s renders the Gradescope banner",
+    (_label, path) => {
+      const source = readFileSync(path, "utf8");
+      expect(
+        source.includes("GradescopeBanner"),
+        `${path} lists tasks but cannot report a failed Gradescope read, so a ` +
+          `signed-out session would show as "nothing due".`,
+      ).toBe(true);
+    },
+  );
+
+  it("checks the signed-out state, not just a generic error", () => {
+    // Gradescope serves its login page with HTTP 200, so "signed out" is its own
+    // state and needs its own instruction to the user.
+    for (const path of TASK_SURFACES) {
+      expect(readFileSync(path, "utf8")).toContain("signed-out");
+    }
   });
 });

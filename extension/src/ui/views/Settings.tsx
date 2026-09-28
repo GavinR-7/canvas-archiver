@@ -3,6 +3,8 @@
  */
 
 import { DEFAULT_CANVAS_ORIGIN } from "@/src/config/canvas";
+import { GRADESCOPE_ORIGIN } from "@/src/config/gradescope";
+import type { GradescopeReport } from "@/src/gradescope/api";
 import type { ThemePreference, ThemeState } from "../useTheme";
 import { Button } from "../primitives";
 import type { useCourseGroups } from "../useCourseGroups";
@@ -51,12 +53,87 @@ const THEMES: { value: ThemePreference; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+/**
+ * The Gradescope course mapping.
+ *
+ * Automatic matching leads — the spike showed Gradescope's shortnames are good
+ * enough for it — and this is the escape hatch, which has to exist because no
+ * derivation fixes a course that exists on one side only.
+ *
+ * Each row states **how** its pairing was arrived at. "Matched by code and term"
+ * and "matched by code alone" are different levels of confidence, and a tool that
+ * presented them identically would be hiding the one the user should check.
+ */
+function GradescopeMapping({
+  groups, gradescope,
+}: {
+  groups: ReturnType<typeof useCourseGroups>;
+  gradescope: GradescopeReport;
+}) {
+  const matchById = new Map(gradescope.matches.map((m) => [m.canvasCourseId, m]));
+
+  const BASIS_LABEL = {
+    manual: "Set by you",
+    "code-and-term": "Matched by code and term",
+    "code-only": "Matched by code only — worth checking",
+  } as const;
+
+  return (
+    <div className="space-y-2">
+      {groups.visible.map((course) => {
+        const match = matchById.get(course.id);
+        const override = groups.personal.layer.entities[`course:${course.id}`]
+          ?.gradescopeCourseId;
+
+        return (
+          <div key={course.id} className="flex items-center gap-2">
+            <span className="w-28 shrink-0 truncate text-[11px] font-semibold">
+              {course.courseCode || course.name}
+            </span>
+            <select
+              value={override === null ? "none" : (match?.gradescopeCourseId ?? "")}
+              onChange={(event) => {
+                const value = event.target.value;
+                groups.personal.setGradescopeCourse(
+                  course.id,
+                  // "" restores automatic matching, which is `undefined` — not
+                  // `null`, which would mean "there is deliberately no match".
+                  value === "" ? undefined : value === "none" ? null : value,
+                );
+              }}
+              className="h-7 min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-1.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-900"
+            >
+              <option value="">Match automatically</option>
+              <option value="none">No Gradescope course</option>
+              {gradescope.courses.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.shortname || candidate.name}
+                  {candidate.term && ` · ${candidate.term}`}
+                </option>
+              ))}
+            </select>
+            <span className="w-44 shrink-0 text-right text-[10.5px] text-zinc-400">
+              {override === null
+                ? "Ignored"
+                : match
+                  ? BASIS_LABEL[match.basis]
+                  : "No match found"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SettingsView({
-  theme, groups, onClearLocal,
+  theme, groups, gradescope, onClearLocal, onClearDownloadRecord,
 }: {
   theme: ThemeState;
   groups: ReturnType<typeof useCourseGroups>;
+  gradescope: GradescopeReport | null;
   onClearLocal: () => void;
+  onClearDownloadRecord: () => void;
 }) {
   return (
     <div className="mt-2 max-w-2xl">
@@ -125,14 +202,68 @@ export function SettingsView({
         label="Submission status"
         help={
           <>
-            Shown as <em>Submitted on Canvas</em>, never just “Submitted”. Canvas
-            is the only source: work handed in through Gradescope, Ed or anywhere
-            else is invisible here and will still read as unsubmitted.
+            Always named: <em>Submitted on Canvas</em> or{" "}
+            <em>Submitted on Gradescope</em>, never a bare “Submitted”. Neither
+            system can see the other, so an unqualified label would claim more than
+            either one knows. Work handed in through Ed or by email is invisible to
+            both and will still read as unsubmitted.
           </>
         }
       >
         <span className="text-[11px] text-zinc-400">Info</span>
       </Row>
+
+      <Row
+        label="Gradescope"
+        help={
+          <>
+            Some courses keep every assignment on Gradescope and leave the Canvas
+            course empty, so those deadlines are invisible to Canvas. This reads
+            them with the session already in your browser — which means you have to
+            be logged in to{" "}
+            <code className="font-mono">gradescope.com</code> directly, not only
+            through the Gradescope tab inside Canvas.
+            {gradescope?.state === "connected" && (
+              <>
+                {" "}Last read {gradescope.hits.coursesRead ?? 0} courses and{" "}
+                {gradescope.hits.assignments ?? 0} assignments
+                {gradescope.hits.assignments
+                  ? `, ${gradescope.hits.machineReadableDates ?? 0} of them with exact due times`
+                  : ""}
+                .
+              </>
+            )}
+          </>
+        }
+      >
+        {gradescope === null ? (
+          <span className="text-[11px] text-zinc-400">Not checked yet</span>
+        ) : gradescope.state === "connected" ? (
+          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            Connected
+          </span>
+        ) : (
+          <a
+            href={`${GRADESCOPE_ORIGIN}/login`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] font-medium text-amber-700 underline underline-offset-2 dark:text-amber-300"
+          >
+            {gradescope.state === "signed-out" ? "Log in" : "Retry"}
+          </a>
+        )}
+      </Row>
+
+      {gradescope?.state === "connected" && gradescope.courses.length > 0 && (
+        <div className="border-b border-zinc-200 py-4 dark:border-zinc-800">
+          <p className="text-xs font-semibold">Gradescope course mapping</p>
+          <p className="mt-1 mb-3 max-w-[52ch] text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+            Matched on course code and term. Override any row that is wrong — the
+            choice is stored locally and always wins over the automatic match.
+          </p>
+          <GradescopeMapping groups={groups} gradescope={gradescope} />
+        </div>
+      )}
 
       <Row
         label="Canvas instance"
@@ -141,6 +272,20 @@ export function SettingsView({
         <code className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
           {DEFAULT_CANVAS_ORIGIN.replace("https://", "")}
         </code>
+      </Row>
+
+      <Row
+        label="Downloaded files"
+        help={
+          <>
+            A record of every file downloaded — its Canvas version and where it
+            landed — so a repeat download skips what is unchanged instead of
+            creating “(1)” copies. Clearing it does not delete any files; it only
+            forgets that they were downloaded, so the next run fetches them again.
+          </>
+        }
+      >
+        <Button onClick={onClearDownloadRecord}>Forget</Button>
       </Row>
 
       <Row

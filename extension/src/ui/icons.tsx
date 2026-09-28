@@ -107,6 +107,12 @@ export const CloseIcon = (p: IconProps) => (
 export const ExpandIcon = (p: IconProps) => (
   <Svg {...p}><path d="M7 10l5 5 5-5" /></Svg>
 );
+export const PlusIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M12 5v14" /><path d="M5 12h14" /></Svg>
+);
+export const CheckIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M20 6 9 17l-5-5" /></Svg>
+);
 export const CollapseIcon = (p: IconProps) => (
   <Svg {...p}><path d="M7 14l5-5 5 5" /></Svg>
 );

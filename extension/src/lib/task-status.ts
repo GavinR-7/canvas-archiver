@@ -19,6 +19,10 @@ export const DUE_SOON_MS = 48 * 60 * 60 * 1000;
  * before the clock.
  */
 export function taskStatus(task: Task, now: Date = new Date()): TaskStatus {
+  // A manual task the user ticked off. Checked first because it is the user's own
+  // assertion about their own task, and nothing derived should override it.
+  if (task.manual?.done) return "done";
+
   const submission = task.submission;
 
   if (submission) {
@@ -29,7 +33,9 @@ export function taskStatus(task: Task, now: Date = new Date()): TaskStatus {
       submission.workflowState === "pending_review" ||
       submission.submittedAt !== null
     ) {
-      return "submitted";
+      // Which system is being reported is part of the claim, not a detail. The
+      // badge for one must never be able to render as the badge for the other.
+      return task.source === "gradescope" ? "submitted-gradescope" : "submitted";
     }
     // Canvas's own `missing` flag is authoritative: an instructor can mark
     // something missing before its due date, or waive it after.

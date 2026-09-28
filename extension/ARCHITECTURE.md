@@ -730,12 +730,224 @@ A manual override stays regardless, stored in the personal layer as an ordinary
 entity field on `course:<canvasId>`, because a course can exist on one side only
 and no derivation fixes that.
 
+
+---
+
+## Milestone 3 — Gradescope, downloads that keep their shape, tasks of your own
+
+### 22. HTML is parsed in an offscreen document
+
+The service worker has no `DOMParser` — MV3 workers have no DOM at all — and two
+things now need to read HTML: Gradescope's server-rendered pages, and Canvas page
+bodies that hide their files in `<a>` tags. Three options, and the discarded ones
+say the most:
+
+| Option | Why not |
+| --- | --- |
+| Regular expressions in the worker | What the spike did, and reported as a finding. Breaks silently. |
+| A content script | A real DOM, but only in an open tab — so background refresh cannot use it. |
+| A bundled HTML parser | Works, at the cost of a runtime dependency in the path of everything we parse. |
+
+An **offscreen document** is a hidden extension page the worker creates on demand.
+Native `DOMParser`, no runtime dependency, and — the reason it is worth a
+permission — the parsers become ordinary `(Document) => data` functions that tests
+run against any DOM implementation. Reading someone else's markup is fragile; this
+is what makes the fragility land on a test instead of on the user.
+
+`happy-dom` is a **dev** dependency for exactly that, and ships in nothing.
+
+Two rules hold the bridge together (`lib/parse-bridge.ts`):
+
+- **Messages are namespaced.** A message the worker sends reaches *every* other
+  extension context, so without a `target` check the offscreen page would see the
+  side panel's `GET_SNAPSHOT` and race the worker to answer it — intermittently,
+  and only when the panel happened to be open.
+- **Failures come back as data.** A rejected promise in a message handler reaches
+  the sender as `undefined`, indistinguishable from "no listener". A parse failure
+  must be distinguishable from an empty page; the whole Gradescope integration
+  rests on that difference.
+
+The document is created on demand and closed when a refresh finishes. Only one may
+exist per extension, and `createDocument` rejects if one is already being created,
+so concurrent parses are collapsed onto one creation promise.
+
+### 23. A failed Gradescope read is never silent
+
+The integration's one safety property, and the reason several pieces are shaped the
+way they are.
+
+For a course that keeps everything on Gradescope, a failed read means real
+deadlines are missing from a list that still looks complete — and an empty list is
+indistinguishable from a clear week. So:
+
+- `fetchGradescope` **never throws** for an expected condition. Signed-out and
+  unreadable are *results*, carried as state, because the user has to be told which
+  one happened — and because a throw would take the Canvas refresh down with it.
+- The snapshot carries `gradescope: GradescopeReport | null` as a field, so
+  `"connected"` with no tasks (a genuinely clear fortnight) and `"signed-out"` are
+  different states rather than the same empty array.
+- Both task surfaces render `GradescopeBanner`, and `wiring.test.ts` reads their
+  source to prove it. If the banner is ever dropped from one, that surface starts
+  lying by omission.
+- A session that dies **mid-refresh** discards the partial list rather than
+  reporting it. Half the assignments presented as all of them is the failure this
+  decision exists to prevent.
+
+Note the shape of the underlying check: Gradescope serves its login page with HTTP
+**200**, so the status code cannot be the session test. The final URL and the body
+are.
+
+### 24. Every submitted status names its system
+
+`TaskStatus` gained `submitted-gradescope` rather than a flag on `submitted`.
+"Submitted on Canvas" and "Submitted on Gradescope" are claims about different
+systems, and the badge must not be able to render the wrong one. A bare
+"Submitted" would assert a completeness neither system has: Canvas cannot see
+Gradescope, Gradescope cannot see Canvas, and work handed in through Ed is
+invisible to both.
+
+Lateness is a **separate badge**, because it is a second independent fact — the
+work was handed in, *and* it was late — and Gradescope reports the two separately.
+
+### 25. Deduplication prefers Gradescope, and is deliberately conservative
+
+Matched on normalised title within a mapped course. Gradescope wins, because for a
+course that collects through Gradescope the Canvas assignment is a stub with no
+submission recorded against it — so Canvas reports "not submitted" for work handed
+in weeks ago. Preferring Canvas would make the merged row *less* true than either
+source alone. Useful fields from the Canvas twin are carried across (the point
+total, which Gradescope's table omits, and the Canvas id), so the merged record
+beats both.
+
+Matching is exact after folding case, punctuation and spacing — nothing fuzzier.
+Canvas's "Lab 3" and Gradescope's "Lab 3 — UART Driver" are probably the same work,
+and a threshold loose enough to merge them also merges "Worksheet 1" with
+"Worksheet 11". A missed merge shows one extra row; a wrong merge hides a deadline
+behind a status from the wrong system.
+
+A task whose course is unmapped (`courseId: 0`) is never merged: there is nothing
+to be confident about.
+
+### 26. Each download item carries its own folder
+
+The bug was structural, not cosmetic. `runDownloadJob` took **one** folder for a
+whole job, so a course-level download *could not* preserve structure — there was
+nowhere to put a per-file path, and every file in a course landed in one flat
+directory. `folder: string[]` on each item is the fix, and
+`Canvas/<term>/<course>/<module>/[<SubHeader>/]<file>` then falls out of a course
+download with no second code path.
+
+The stray `file/` segment had a related cause: the job's destination label was
+built by asking for a *path* with an empty filename, and `safeSegment("", "file")`
+returns its fallback — the word "file". Folder paths are now built by
+`downloadFolder`, which has no filename to get wrong, and the filename fallback is
+`untitled`, because a generic word that looks like a real name is how a bug hides.
+
+### 27. A download record, checked against the disk
+
+Keyed by Canvas file id, holding the version downloaded and where it went. Two
+questions, and both must be answered:
+
+- **Is it unchanged?** Compared on Canvas's `updated_at`, taken from the snapshot
+  the UI already holds — deliberately not a fresh metadata request, or a re-run of
+  a 200-file course would still cost 200 requests to discover it has nothing to do.
+  A newer version **overwrites in place**; `chrome.downloads` resolves a collision
+  by inventing a name, which is how `lec08 (1).pdf` appeared.
+- **Is it still on disk?** Asked of `chrome.downloads.search`, because the record
+  is not evidence: the user may have deleted the file or moved the tree. A record
+  without the file is worse than no record, since it suppresses the download that
+  would fix it.
+
+Unknown is not unchanged: a missing `updated_at` on either side counts as changed,
+because re-downloading is the cheap mistake.
+
+### 28. A file in two modules is downloaded once, at its first occurrence
+
+Instructor order decides — module `position`, then item `position` — and the second
+appearance shows "Already downloaded", naming the path it actually went to.
+
+The alternative, a copy in both folders, mirrors Canvas's presentation more
+literally and was rejected: the record is keyed by file id and holds *one* path, so
+two copies would mean the record describes one of them and silently stops tracking
+the other. The "unchanged and still on disk" check would then be wrong for a file
+plainly visible in the folder. Presentation fidelity is worth less than the record
+being true.
+
+### 29. Files linked inside pages are first-class material
+
+ECE 3250's modules contain no File rows at all: every item is a Page, and the PDFs
+are links in the page body. The Modules API reports the page and stops, so the
+course rendered with no files and no Download button — the extension faithfully
+showed what Canvas told it and was useless for that course.
+
+Page bodies and assignment descriptions are now parsed for Canvas file links
+(`canvas/page-files.ts`), and the results appear as children of the item that links
+them, are counted on its row, are searchable, and are included in module and course
+downloads. `data-api-endpoint` is preferred over `href` because it is the canonical
+API path; off-host links are dropped, since a Google Drive PDF cannot be downloaded
+with this user's session and a button that always fails is worse than no button.
+
+`embeddedFiles` is **optional, not defaulted to empty**, so "this page has no files"
+and "we never looked" stay distinguishable.
+
+The cost is managed rather than ignored. `include[]=body` on the Pages index is
+tried first, which collapses a course into one request where Canvas honours it.
+Where it does not, bodies are fetched individually, capped, and — decisively —
+**reused from the previous snapshot**, because this runs every thirty minutes
+across every current course and Canvas's rate-limit bucket starts near 700. The
+trade is explicit: a page that gains a new file link keeps its previously-found list
+until local data is cleared. Worth it, since being throttled costs the whole
+refresh rather than one stale page.
+
+### 30. Manual tasks live in the personal layer
+
+An exam is announced in lecture, appears on no Canvas page, and is the most
+important date of the term. This extension cannot write to Canvas — by
+construction, permanently — so the only place such a date can live is the overlay,
+where it survives every refresh and `Clear local data`.
+
+`OwnTask` is presented as an ordinary `Task` with `source: "manual"`, so Today and
+the side panel need no special case. Two details are load-bearing:
+
+- **`htmlUrl` is the empty string**, because there is no page for this anywhere.
+  Rendering code checks for it and shows text; an `<a href="">` navigates to the
+  panel itself.
+- **A missing time means 23:59, not midnight.** "The exam is on the 7th" means the
+  7th is still ahead of you all day; midnight would mark it overdue for the entire
+  day it is due.
+
+The local-wall-clock ↔ ISO-UTC conversion is one tested function rather than
+arithmetic at the form. `new Date("2026-10-07T23:59")` with no zone suffix parses as
+local time, which is what someone typing into a date field means; and the inverse is
+built from local date parts, because slicing an ISO string shows a New York user a
+date one day later than the one they entered — and then saves it.
+
+### `useTasks`, and why there is a second chokepoint
+
+Three sources now feed one list. `useTasks` merges them, drops hidden courses and
+sorts, and every surface reads it. Same reasoning as `useCourseGroups`: the first
+time a filter lived in a function no view called, the bug shipped and was visible
+on first open. `wiring.test.ts` checks the chain in two links — every task surface
+goes through the hook, and the hook consults `isCourseHidden` — because checking
+only one half passes in exactly the case that broke.
+
 ## Roadmap, not built
+
+### The announcement / syllabus / exam-schedule scanner
+
+Read announcements, the syllabus page and any exam-schedule page for dates, and
+present them as a **"Needs review"** list rather than as tasks. Dates extracted from
+prose are guesses, and a guess presented as a deadline is worse than no deadline —
+the review step is the whole design. It would produce `OwnTask`s on acceptance,
+which is why manual tasks came first.
 
 ### Export for AI
 
-Package a course or a single lecture — files plus a generated summary of the
-course structure, due dates and exam information — for upload into Claude,
-ChatGPT or a Gemini notebook. Noted here because it affects nothing yet and
-should not be designed into the download layer prematurely; the per-file download
-record of the next milestone is the piece it would build on.
+Package a course or a single lecture — files plus a generated summary of the course
+structure, due dates and exam information — for upload into Claude, ChatGPT or a
+Gemini notebook. The per-file download record is the piece it builds on.
+
+### A Grades view
+
+Canvas grades and Gradescope scores in one place. Gradescope's assignments table
+already carries a score column; nothing else exists yet.

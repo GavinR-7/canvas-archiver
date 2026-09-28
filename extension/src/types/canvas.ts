@@ -78,12 +78,24 @@ export interface Course {
 // --------------------------------------------------------------------------
 
 /**
- * What kind of Canvas object a task came from.
+ * What kind of thing a task is.
  *
- * These three are the things that carry a due date. Pages, files and
- * announcements never do, so they are not tasks.
+ * The first three are what Canvas produces: the objects that carry a due date.
+ * Pages, files and announcements never do, so they are not tasks. `exam` and
+ * `other` exist only for tasks the user enters by hand — Canvas has no concept
+ * of an exam as a dated object, which is precisely why someone needs to add one.
  */
-export type TaskKind = "assignment" | "quiz" | "discussion";
+export type TaskKind = "assignment" | "quiz" | "discussion" | "exam" | "other";
+
+/**
+ * Where a task came from.
+ *
+ * Load-bearing rather than decorative. It decides which submission state may be
+ * claimed — "Submitted on Canvas" is a different assertion from "Submitted on
+ * Gradescope", and neither may be shortened to "Submitted" — and it decides
+ * which of two records for the same piece of work survives deduplication.
+ */
+export type TaskSource = "canvas" | "gradescope" | "manual";
 
 /** Canvas's `workflow_state` for the current user's submission. */
 export type SubmissionWorkflowState =
@@ -123,12 +135,23 @@ export interface TaskSubmission {
 export type TaskStatus =
   | "graded"
   | "submitted"
+  /**
+   * Submitted, as Gradescope reports it.
+   *
+   * A separate state rather than a flag on `submitted`, because the two are
+   * different claims about different systems and the badge must not be able to
+   * say the wrong one. A task deduplicated across both resolves to this, since
+   * Gradescope holds the truer record of work handed in there.
+   */
+  | "submitted-gradescope"
   | "missing"
   | "overdue"
   | "due-soon"
   | "upcoming"
   | "locked"
-  | "no-due-date";
+  | "no-due-date"
+  /** A manual task the user has ticked off. Only reachable for `source: "manual"`. */
+  | "done";
 
 /**
  * Anything with a due date, normalised across the three Canvas endpoints that
@@ -142,8 +165,12 @@ export interface Task {
   id: string;
   canvasId: number;
   kind: TaskKind;
+  source: TaskSource;
   title: string;
-  /** Absolute URL of the task in the Canvas web UI. */
+  /**
+   * Where to open this task. Canvas or Gradescope depending on `source`, and
+   * the empty string for a manual task, which has no page anywhere.
+   */
   htmlUrl: string;
 
   courseId: number;
@@ -157,6 +184,15 @@ export interface Task {
   unlockAt: IsoTimestamp | null;
   /** After which submission is refused. Often equals or trails `dueAt`. */
   lockAt: IsoTimestamp | null;
+  /**
+   * Gradescope's separate late deadline, when it publishes one.
+   *
+   * Secondary information, never a substitute for `dueAt`. Rendering this as
+   * *the* deadline would silently move it — a student who reads "Dec 12" for
+   * work due September 14th has been misled by the tool, which is worse than
+   * the tool not knowing.
+   */
+  lateDueAt: IsoTimestamp | null;
   /** True when Canvas treats the due date as a whole day, with no time. */
   allDay: boolean;
 
@@ -177,6 +213,22 @@ export interface Task {
   discussion?: {
     postedAt: IsoTimestamp | null;
     requireInitialPost: boolean;
+  };
+  /** Present when `source` is `"gradescope"`. */
+  gradescope?: {
+    courseId: string;
+    /** Gradescope's own status text, verbatim, e.g. `"No Submission"`. */
+    statusText: string;
+    /** True when Gradescope marks the submission itself as late. */
+    submittedLate: boolean;
+  };
+  /** Present when `source` is `"manual"`. */
+  manual?: {
+    /** The `OwnTask` id, so an edit knows what to write back to. */
+    ownTaskId: string;
+    location: string | null;
+    notes: string | null;
+    done: boolean;
   };
 }
 
@@ -259,6 +311,18 @@ export interface ModuleItem {
   externalUrl: string | null;
   published: boolean;
   details: ModuleItemDetails | null;
+  /**
+   * Canvas files linked from inside this item's body.
+   *
+   * Only populated for `Page` and `Assignment` rows, and only once their bodies
+   * have been fetched and parsed. ECE 3250 is the course this exists for: its
+   * modules are entirely Pages, and every PDF is a link in a page body, so the
+   * Modules API alone reports a course with no files in it.
+   *
+   * Absent (rather than empty) when the body was never fetched, so "no files in
+   * this page" and "we did not look" stay distinguishable.
+   */
+  embeddedFiles?: EmbeddedFile[];
 }
 
 /**
@@ -288,6 +352,22 @@ export interface CourseModule {
   sections: ModuleSection[];
   /** Content rows, excluding SubHeaders. */
   itemCount: number;
+}
+
+/**
+ * A Canvas file linked from inside a page body or an assignment description.
+ *
+ * Distinct from `CourseFile`: this is what a link *tells* us about a file — its id
+ * and the words the page used for it — not the file's own metadata. Resolving one
+ * to a `CourseFile` would mean a request per link, and the id is all a download
+ * needs.
+ */
+export interface EmbeddedFile {
+  fileId: number;
+  /** The link's own text — what the page calls it. */
+  title: string;
+  /** Canvas's filename when the markup carries one, else `null`. */
+  filename: string | null;
 }
 
 /**

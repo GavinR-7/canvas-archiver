@@ -9,6 +9,7 @@ import type {
   Announcement,
   CanvasUser,
   ContentGap,
+  EmbeddedFile,
   Course,
   CourseContent,
   CourseModule,
@@ -27,6 +28,7 @@ import {
   normalizePlannerItem,
   normalizeUser,
 } from "./normalize";
+import { parseHtml } from "@/src/lib/parse-bridge";
 import { buildFolderTree, sortModules } from "./structure";
 import { byDueDate } from "@/src/lib/task-status";
 import { termSortKey } from "./terms";
@@ -211,6 +213,149 @@ function describeGap(error: unknown): string {
 }
 
 /**
+ * Most page/assignment bodies fetched for one course in a refresh.
+ *
+ * ECE 3250 has roughly thirty pages, and each is a request. The cap stops a
+ * course with hundreds of pages from turning one refresh into hundreds of
+ * sequential calls; the truncation is reported as a gap rather than hidden.
+ */
+const MAX_BODY_FETCHES = 60;
+
+/**
+ * Fill in `embeddedFiles` for the Page and Assignment rows of a course.
+ *
+ * ## Why this is not one request
+ *
+ * The Modules API returns a Page row with a title and a slug, and nothing about
+ * what is *in* the page. Canvas's own Pages index omits bodies, so each page is a
+ * request. `include[]=body` is tried on the index first — newer Canvas builds
+ * honour it, which collapses the whole thing into one call — and anything still
+ * missing a body is fetched individually.
+ *
+ * Assignments are cheaper: their index carries `description` already, so one
+ * request covers every assignment in the course.
+ *
+ * ## Failures are per-item
+ *
+ * An unreadable page leaves its row with no `embeddedFiles` and costs nothing
+ * else. The absence is honest — the field is optional precisely so "no files in
+ * this page" and "we could not read this page" stay different.
+ */
+async function attachEmbeddedFiles(
+  courseId: number,
+  modules: CourseModule[],
+  previous?: CourseContent,
+): Promise<void> {
+  const rows = modules
+    .flatMap((module) => module.sections)
+    .flatMap((section) => section.items)
+    .filter((item) => item.type === "Page" || item.type === "Assignment");
+
+  if (rows.length === 0) return;
+
+  /*
+   * What we already know, from the last refresh.
+   *
+   * This is the difference between a bounded one-off cost and a standing one. A
+   * course of thirty pages is thirty requests if the Pages index will not give us
+   * bodies, and this runs every thirty minutes across every current course — which
+   * would be several hundred requests an hour at a shared university service whose
+   * rate-limit bucket starts around 700.
+   *
+   * The trade is explicit: a page whose body gains a new file link keeps its
+   * previously-found list until the cache is cleared. Worth it — file links in a
+   * posted page almost never change, and the alternative is being throttled, which
+   * costs the user the whole refresh rather than one stale page.
+   */
+  const known = new Map<number, EmbeddedFile[]>();
+  for (const module of previous?.modules ?? []) {
+    for (const section of module.sections) {
+      for (const item of section.items) {
+        if (item.embeddedFiles) known.set(item.id, item.embeddedFiles);
+      }
+    }
+  }
+
+  const unknown = rows.filter((item) => !known.has(item.id));
+  for (const item of rows) {
+    const cached = known.get(item.id);
+    if (cached) item.embeddedFiles = cached;
+  }
+
+  // Everything was cached: no requests at all, which is the steady state.
+  if (unknown.length === 0) return;
+
+  /** Page slug → body HTML, from whichever source supplied it. */
+  const bodies = new Map<string, string>();
+
+  const pageRows = unknown.filter((item) => item.type === "Page" && item.pageUrl);
+  if (pageRows.length > 0) {
+    try {
+      const index = await getAll<Record<string, unknown>>(`/courses/${courseId}/pages`, {
+        "include[]": ["body"],
+      });
+      for (const page of index) {
+        const slug = typeof page["url"] === "string" ? page["url"] : null;
+        const body = typeof page["body"] === "string" ? page["body"] : null;
+        if (slug && body) bodies.set(slug, body);
+      }
+    } catch {
+      /* The index is an optimisation. Individual fetches below still work. */
+    }
+  }
+
+  const assignmentBodies = new Map<number, string>();
+  if (unknown.some((item) => item.type === "Assignment")) {
+    try {
+      const assignments = await getAll<Record<string, unknown>>(
+        `/courses/${courseId}/assignments`,
+      );
+      for (const assignment of assignments) {
+        const id = Number(assignment["id"]);
+        const description =
+          typeof assignment["description"] === "string" ? assignment["description"] : null;
+        if (Number.isFinite(id) && description) assignmentBodies.set(id, description);
+      }
+    } catch {
+      /* Assignment descriptions are a bonus; a 403 here is not an error. */
+    }
+  }
+
+  let fetched = 0;
+
+  for (const item of unknown) {
+    let html: string | null = null;
+
+    if (item.type === "Page" && item.pageUrl) {
+      html = bodies.get(item.pageUrl) ?? null;
+      if (html === null && fetched < MAX_BODY_FETCHES) {
+        fetched += 1;
+        try {
+          const page = await getOne<Record<string, unknown>>(
+            `/courses/${courseId}/pages/${encodeURIComponent(item.pageUrl)}`,
+          );
+          html = typeof page["body"] === "string" ? page["body"] : null;
+        } catch {
+          html = null;
+        }
+      }
+    } else if (item.type === "Assignment" && item.contentId !== null) {
+      html = assignmentBodies.get(item.contentId) ?? null;
+    }
+
+    if (html === null || html.trim() === "") continue;
+
+    try {
+      const parsed = await parseHtml("canvas-file-links", html);
+      // Assigned even when empty: it records that the body *was* read.
+      item.embeddedFiles = parsed.files;
+    } catch (error) {
+      console.warn("[canvas-archiver] could not parse body for item", item.id, error);
+    }
+  }
+}
+
+/**
  * Everything renderable for one course, modules first and files as a fallback.
  *
  * The order is deliberate. Modules are what the instructor curated — named,
@@ -218,7 +363,10 @@ function describeGap(error: unknown): string {
  * raw dump of the same material without that structure, so it is only used when
  * there are no modules at all.
  */
-export async function fetchCourseContent(courseId: number): Promise<CourseContent> {
+export async function fetchCourseContent(
+  courseId: number,
+  previous?: CourseContent,
+): Promise<CourseContent> {
   const fetchedAt = new Date().toISOString();
   const gaps: ContentGap[] = [];
 
@@ -234,6 +382,14 @@ export async function fetchCourseContent(courseId: number): Promise<CourseConten
   }
 
   if (modules.length > 0) {
+    // Pages and assignment descriptions can hold the only copy of a course's
+    // material; see `attachEmbeddedFiles`.
+    try {
+      await attachEmbeddedFiles(courseId, modules, previous);
+    } catch (error) {
+      // Never fatal: a course still renders without its embedded files.
+      console.warn("[canvas-archiver] embedded files failed for", courseId, error);
+    }
     return { courseId, shape: "modules", modules, fileTree: null, fetchedAt, gaps };
   }
 

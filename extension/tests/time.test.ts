@@ -11,7 +11,9 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarDayOffset,
+  dayHeading,
   describeDue,
+  formatDay,
   localDayKey,
   relativeDay,
   relativeDistance,
@@ -127,5 +129,40 @@ describe("relativeDistance", () => {
   it("uses hours inside a day and minutes inside an hour", () => {
     expect(relativeDistance(iso(local(2026, 9, 25, 18, 0)), now)).toBe("in 4 hours");
     expect(relativeDistance(iso(local(2026, 9, 25, 14, 30)), now)).toBe("in 30 minutes");
+  });
+});
+
+/**
+ * Today's day headings read "Today · Fri, Oct 2" — a relative word, then the date.
+ *
+ * The bug: `relativeDay` *is* the formatted date once a day is more than one away,
+ * so the pair rendered as "Fri, Oct 2 · Fri, Oct 2" for every day past tomorrow.
+ * Returning both from one function is what makes the collision detectable; the
+ * caller had no way to know the two halves were the same string.
+ */
+describe("dayHeading", () => {
+  const now = new Date("2026-09-27T16:00:00Z"); // Sunday afternoon, UTC
+
+  it("pairs a relative word with the date", () => {
+    expect(dayHeading("2026-09-27T20:00:00Z", now)).toEqual({
+      heading: "Today",
+      sub: formatDay("2026-09-27T20:00:00Z"),
+    });
+    expect(dayHeading("2026-09-28T20:00:00Z", now).heading).toBe("Tomorrow");
+  });
+
+  it("omits the subtitle when it would repeat the heading", () => {
+    const later = dayHeading("2026-10-02T20:00:00Z", now);
+    expect(later.heading).toBe(formatDay("2026-10-02T20:00:00Z"));
+    expect(later.sub).toBeNull();
+  });
+
+  it("never returns a heading equal to its own subtitle", () => {
+    // The property the bug violated, checked across a fortnight in both directions.
+    for (let offset = -14; offset <= 14; offset += 1) {
+      const day = new Date(now.getTime() + offset * 86_400_000).toISOString();
+      const { heading, sub } = dayHeading(day, now);
+      expect(sub, `offset ${offset} repeated "${heading}"`).not.toBe(heading);
+    }
   });
 });

@@ -14,20 +14,26 @@ import { AlertIcon } from "./icons";
 /**
  * Status badge.
  *
- * "Submitted on Canvas", never a bare "Submitted". The longer label is
- * load-bearing: work handed in through Gradescope or Ed is invisible to this
- * extension, and an unqualified "Submitted" would imply a completeness the data
- * does not have.
+ * **Every submitted state names its system.** "Submitted on Canvas" and
+ * "Submitted on Gradescope" are different claims about different systems, and a
+ * bare "Submitted" would assert a completeness neither one has: Canvas cannot see
+ * Gradescope, Gradescope cannot see Canvas, and work handed in through Ed is
+ * invisible to both. The labels are long on purpose.
  */
 const STATUS: Record<TaskStatus, { label: string; className: string }> = {
   graded:     { label: "Graded",              className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
   submitted:  { label: "Submitted on Canvas", className: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
+  "submitted-gradescope": {
+    label: "Submitted on Gradescope",
+    className: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  },
   missing:    { label: "Missing",             className: "bg-red-500/15 text-red-700 dark:text-red-400" },
   overdue:    { label: "Overdue",             className: "bg-red-500/15 text-red-700 dark:text-red-400" },
   "due-soon": { label: "Due soon",            className: "bg-amber-500/20 text-amber-800 dark:text-amber-300" },
   upcoming:   { label: "Upcoming",            className: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400" },
   locked:     { label: "Locked",              className: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400" },
   "no-due-date": { label: "No due date",      className: "bg-zinc-500/15 text-zinc-500 dark:text-zinc-400" },
+  done:       { label: "Done",                className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
 };
 
 export function StatusBadge({ status }: { status: TaskStatus }) {
@@ -35,6 +41,22 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${className}`}>
       {label}
+    </span>
+  );
+}
+
+/**
+ * "Late" marker, shown beside a submitted status.
+ *
+ * Separate from the status badge rather than folded into it, because it is a
+ * second, independent fact: the work *was* handed in, and it was handed in late.
+ * A combined "Submitted late" badge would make the two inseparable, and Gradescope
+ * reports them separately.
+ */
+export function LateBadge() {
+  return (
+    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+      Late
     </span>
   );
 }
@@ -138,6 +160,52 @@ export function ErrorBanner({ error, canvasOrigin }: { error: SnapshotError; can
             Open Canvas and sign in →
           </a>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Gradescope is not readable, and the user needs to know *now*.
+ *
+ * This banner is the integration's most important piece of UI. Some courses keep
+ * every assignment on Gradescope, so a failed read means those deadlines are
+ * missing from a list that otherwise looks complete — and an empty list is
+ * indistinguishable from a clear week. Failing loudly is the entire point;
+ * everything else here is a convenience by comparison.
+ */
+export function GradescopeBanner({
+  state,
+  message,
+}: {
+  state: "signed-out" | "error";
+  message: string | null;
+}) {
+  const signedOut = state === "signed-out";
+
+  return (
+    <div
+      role="alert"
+      className="flex gap-2.5 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+    >
+      <AlertIcon className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0">
+        <p className="font-medium">
+          {signedOut ? "Gradescope disconnected" : "Couldn't read Gradescope"}
+        </p>
+        <p className="mt-0.5 opacity-90">
+          {signedOut
+            ? "Assignments that live only on Gradescope are missing from this list."
+            : (message ?? "Gradescope did not return a page we could read.")}
+        </p>
+        <a
+          href="https://www.gradescope.com/login"
+          target="_blank"
+          rel="noreferrer"
+          className="mt-1.5 inline-block font-medium underline underline-offset-2"
+        >
+          {signedOut ? "Log in at gradescope.com →" : "Open Gradescope →"}
+        </a>
       </div>
     </div>
   );

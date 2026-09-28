@@ -9,32 +9,48 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { downloadPath } from "@/src/lib/downloads";
+import { dedupeByFirstOccurrence, downloadFolder, downloadPath } from "@/src/lib/downloads";
 import { formatBytes, safeSegment } from "@/src/lib/format";
 
 describe("downloadPath", () => {
   it("builds Canvas/<term>/<course>/<module>/<file>", () => {
     expect(downloadPath({
-      term: "FA26", course: "ECE 3140", module: "Week 4", filename: "lec08.pdf",
+      term: "FA26", course: "ECE 3140", folder: ["Week 4"], filename: "lec08.pdf",
     })).toBe("Canvas/FA26/ECE 3140/Week 4/lec08.pdf");
   });
 
   it("flattens a slash inside a module name instead of nesting deeper", () => {
     // "Week 4 — Serial I/O" is one folder, not "Serial I" containing "O".
     expect(downloadPath({
-      term: "FA26", course: "ECE 3140", module: "Week 4 — Serial I/O", filename: "lec08.pdf",
+      term: "FA26", course: "ECE 3140", folder: ["Week 4 — Serial I/O"], filename: "lec08.pdf",
     })).toBe("Canvas/FA26/ECE 3140/Week 4 — Serial I O/lec08.pdf");
   });
 
-  it("omits the module level for a whole-course download", () => {
-    expect(downloadPath({ term: "FA26", course: "ECE 3140", module: null, filename: "a.pdf" }))
+  it("omits the module level when a file sits directly under the course", () => {
+    expect(downloadPath({ term: "FA26", course: "ECE 3140", folder: [], filename: "a.pdf" }))
       .toBe("Canvas/FA26/ECE 3140/a.pdf");
+  });
+
+  it("nests a SubHeader inside its module", () => {
+    // ECE 3140's "Lecture Slides:" is a folder, not a filename prefix.
+    expect(downloadPath({
+      term: "FA26",
+      course: "ECE 3140",
+      folder: ["Week 4 (Sep 15 & 17)", "Lecture Slides:"],
+      filename: "lec08.pdf",
+    })).toBe("Canvas/FA26/ECE 3140/Week 4 (Sep 15 & 17)/Lecture Slides/lec08.pdf");
+  });
+
+  it("drops empty folder segments rather than creating a nameless directory", () => {
+    expect(downloadPath({
+      term: "FA26", course: "ECE 3140", folder: ["", "  "], filename: "a.pdf",
+    })).toBe("Canvas/FA26/ECE 3140/a.pdf");
   });
 
   it("strips path separators out of a course name", () => {
     // Otherwise "ECE 3140/Lab" would silently create an extra folder level.
     const path = downloadPath({
-      term: "FA26", course: "ECE 3140/Lab", module: null, filename: "a.pdf",
+      term: "FA26", course: "ECE 3140/Lab", folder: [], filename: "a.pdf",
     });
     expect(path.split("/")).toHaveLength(4);
   });
@@ -43,7 +59,7 @@ describe("downloadPath", () => {
     // chrome.downloads rejects any ".." component outright, so a course or file
     // name that looks like traversal must not survive sanitising.
     const path = downloadPath({
-      term: "../..", course: "../etc", module: "..", filename: "../../passwd",
+      term: "../..", course: "../etc", folder: [".."], filename: "../../passwd",
     });
 
     expect(path).not.toContain("..");
@@ -53,7 +69,7 @@ describe("downloadPath", () => {
 
   it("removes characters Windows forbids", () => {
     const path = downloadPath({
-      term: "FA26", course: 'Q: "why" <now>?', module: null, filename: "a|b*c.pdf",
+      term: "FA26", course: 'Q: "why" <now>?', folder: [], filename: "a|b*c.pdf",
     });
     expect(path).not.toMatch(/[<>:"|?*\\]/);
   });
@@ -93,5 +109,74 @@ describe("formatBytes", () => {
   it("returns empty rather than NaN for nonsense", () => {
     expect(formatBytes(Number.NaN)).toBe("");
     expect(formatBytes(-1)).toBe("");
+  });
+});
+
+/**
+ * A file in two modules.
+ *
+ * The rule: downloaded once, into the folder of whichever module comes first in
+ * the instructor's order. The alternative — a copy in both folders — mirrors
+ * Canvas's presentation more literally and was rejected, because the download
+ * record is keyed by file id and holds *one* path. Two copies would mean the
+ * record describes one of them and silently stops tracking the other, so the
+ * "unchanged and still on disk" check would go wrong for a file plainly visible in
+ * the folder. Presentation fidelity is worth less than the record being true.
+ */
+describe("dedupeByFirstOccurrence", () => {
+  const file = (fileId: number, folder: string[]) => ({
+    fileId, title: `f${fileId}.pdf`, folder, updatedAt: null,
+  });
+
+  it("keeps the first occurrence and drops the later one", () => {
+    const deduped = dedupeByFirstOccurrence([
+      file(1, ["Week 1"]),
+      file(2, ["Week 1"]),
+      file(1, ["Reference"]),
+    ]);
+
+    expect(deduped).toHaveLength(2);
+    // "Week 1" came first in instructor order, so that is where it lands.
+    expect(deduped[0]?.folder).toEqual(["Week 1"]);
+  });
+
+  it("leaves a list with no repeats untouched", () => {
+    const items = [file(1, ["A"]), file(2, ["B"])];
+    expect(dedupeByFirstOccurrence(items)).toEqual(items);
+  });
+
+  it("is what makes a repeated syllabus link download once", () => {
+    const syllabus = file(500, ["Week 1"]);
+    const items = Array.from({ length: 5 }, () => syllabus);
+    expect(dedupeByFirstOccurrence(items)).toHaveLength(1);
+  });
+});
+
+/**
+ * The destination label, which is where a stray `file/` segment came from.
+ *
+ * The job's destination used to be built by asking for a *path* with an empty
+ * filename. `safeSegment("", "file")` returns its fallback, and the fallback was
+ * the word "file" — so a HIST 2369 download reported landing in
+ * `…/Week 1 (Aug. 25 & 27)/file/`. Folder paths are now built by a function that
+ * has no filename to get wrong.
+ */
+describe("downloadFolder", () => {
+  it("builds a folder with no trailing filename segment", () => {
+    expect(downloadFolder({
+      term: "FA26", course: "HIST 2369", folder: ["Week 1 (Aug. 25 & 27)"],
+    })).toBe("Canvas/FA26/HIST 2369/Week 1 (Aug. 25 & 27)");
+  });
+
+  it("never emits the word 'file' as a segment", () => {
+    const folder = downloadFolder({ term: "FA26", course: "HIST 2369", folder: [] });
+    expect(folder).toBe("Canvas/FA26/HIST 2369");
+    expect(folder.split("/")).not.toContain("file");
+  });
+
+  it("uses 'untitled' rather than 'file' when a filename is genuinely missing", () => {
+    // A generic word that looks like a real name is how a bug hides.
+    expect(downloadPath({ term: "FA26", course: "C", folder: [], filename: "" }))
+      .toBe("Canvas/FA26/C/untitled");
   });
 });

@@ -88,6 +88,28 @@ export function relativeDay(isoTimestamp: string, now: Date): string {
   }
 }
 
+/**
+ * A day heading and its subtitle, with the subtitle omitted when it would repeat.
+ *
+ * Today's headings read "Today · Fri, Oct 2": a relative word, then the actual
+ * date. But `relativeDay` returns the formatted date itself once a day is more
+ * than one away, so the pair rendered as "Fri, Oct 2 · Fri, Oct 2" for every day
+ * past tomorrow.
+ *
+ * Returning both from one function is the fix. The old shape — a view calling
+ * `relativeDay` for the heading and formatting the date again for the subtitle —
+ * had no way to know the two had collided, which is the same class of mistake as
+ * the `"next " + describeDue()` bug this module's docstring records.
+ */
+export function dayHeading(
+  isoTimestamp: string,
+  now: Date,
+): { heading: string; sub: string | null } {
+  const heading = relativeDay(isoTimestamp, now);
+  const formatted = formatDay(isoTimestamp);
+  return { heading, sub: heading === formatted ? null : formatted };
+}
+
 /** `"in 3 days"` / `"2 days ago"`, for an at-a-glance column. */
 export function relativeDistance(isoTimestamp: string, now: Date): string {
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });

@@ -1,16 +1,26 @@
 /**
- * Spike: converting Gradescope's displayed dates to Canvas's ISO-8601 UTC form.
+ * Gradescope dates → Canvas's ISO-8601 UTC form.
  *
- * These tests are the evidence for the claim that it *can* be done reliably —
- * and they also mark out where it cannot. Every case is built with explicit UTC
- * expectations so the suite is timezone-independent.
+ * Two halves, in order of what actually runs:
+ *
+ * 1. **`parseDatetimeAttr`**, the primary path. Gradescope publishes an explicit
+ *    offset on every date cell, so there is nothing to infer. The only trap is
+ *    that the attribute is *not* ISO 8601 and must not be handed to `new Date()`
+ *    as-is.
+ * 2. **`parseGradescopeDate`**, the fallback, for a cell with no attribute. These
+ *    tests were written before the spike ran and are kept: they mark out what
+ *    reading display text costs, and they are the reason it is the fallback.
+ *
+ * Every case has explicit UTC expectations, so the suite is timezone-independent.
  */
 
 import { describe, expect, it } from "vitest";
 import {
+  parseDatetimeAttr,
   parseGradescopeDate,
+  readGradescopeDate,
   wallClockToUtc,
-} from "@/spike-gradescope/date-parse";
+} from "@/src/gradescope/dates";
 
 const OCTOBER = new Date("2026-10-01T12:00:00Z");
 
@@ -101,5 +111,80 @@ describe("parseGradescopeDate", () => {
   it("rejects an impossible day rather than rolling it over", () => {
     // Date() would happily turn Feb 31 into March 3.
     expect(parseGradescopeDate("Feb 45 at 11:59PM", { reference: OCTOBER })).toBeNull();
+  });
+});
+
+// --------------------------------------------------------------------------
+// The primary path
+// --------------------------------------------------------------------------
+
+describe("parseDatetimeAttr", () => {
+  it("reads Gradescope's attribute form", () => {
+    expect(parseDatetimeAttr("2026-09-14 23:59:00 -0400")).toBe("2026-09-15T03:59:00.000Z");
+  });
+
+  /**
+   * The row that proves the offset must come from the data.
+   *
+   * One real assignment carried a September due date at `-0400` beside its December
+   * late deadline at `-0500`. Reading the visible "EDT" label would have put the
+   * December one an hour wrong — and December is exactly when a final is due.
+   */
+  it("honours the offset given, across a DST boundary", () => {
+    expect(parseDatetimeAttr("2026-09-14 23:59:00 -0400")).toBe("2026-09-15T03:59:00.000Z");
+    expect(parseDatetimeAttr("2026-12-12 23:59:00 -0500")).toBe("2026-12-13T04:59:00.000Z");
+  });
+
+  it("accepts the offset and separator variations a server might emit", () => {
+    // `±HH:MM`, a real `T`, a `Z`, and a seconds-less value all mean something
+    // unambiguous, so all are read rather than rejected.
+    expect(parseDatetimeAttr("2026-09-14 23:59:00 -04:00")).toBe("2026-09-15T03:59:00.000Z");
+    expect(parseDatetimeAttr("2026-09-14T23:59:00-0400")).toBe("2026-09-15T03:59:00.000Z");
+    expect(parseDatetimeAttr("2026-09-14 23:59:00 Z")).toBe("2026-09-14T23:59:00.000Z");
+    expect(parseDatetimeAttr("2026-09-14 23:59 -0400")).toBe("2026-09-15T03:59:00.000Z");
+  });
+
+  /**
+   * A value with no offset is refused.
+   *
+   * This is the one that matters. `new Date("2026-09-14 23:59:00")` succeeds in
+   * Chrome, interpreting it as *local* time — so a naive implementation would
+   * silently produce a deadline that is right on the developer's machine and wrong
+   * on a user's. Refusing sends it to the text fallback instead, which at least
+   * reasons about the zone explicitly.
+   */
+  it("refuses a value with no offset rather than assuming one", () => {
+    expect(parseDatetimeAttr("2026-09-14 23:59:00")).toBeNull();
+  });
+
+  it("returns null for absent or unparseable values", () => {
+    expect(parseDatetimeAttr(null)).toBeNull();
+    expect(parseDatetimeAttr("")).toBeNull();
+    expect(parseDatetimeAttr("Sep 14 at 11:59PM")).toBeNull();
+    expect(parseDatetimeAttr("2026-13-45 99:99:00 -0400")).toBeNull();
+  });
+});
+
+describe("readGradescopeDate", () => {
+  const reference = new Date("2026-09-20T12:00:00Z");
+
+  it("prefers the attribute over the text", () => {
+    // Contradictory on purpose: the attribute wins, and the text is ignored.
+    expect(
+      readGradescopeDate(
+        { datetime: "2026-09-14 23:59:00 -0400", text: "Jan 01 at 9:00AM" },
+        reference,
+      ),
+    ).toBe("2026-09-15T03:59:00.000Z");
+  });
+
+  it("falls back to the text when there is no attribute", () => {
+    expect(readGradescopeDate({ datetime: null, text: "Sep 14 at 11:59PM" }, reference))
+      .toBe("2026-09-15T03:59:00.000Z");
+  });
+
+  it("returns null for a missing cell, which is a normal state", () => {
+    expect(readGradescopeDate(null, reference)).toBeNull();
+    expect(readGradescopeDate({ datetime: null, text: "" }, reference)).toBeNull();
   });
 });

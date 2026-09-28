@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { groupCoursesByTerm, type CourseGroups } from "@/src/canvas/terms";
 import type { Course } from "@/src/types/canvas";
 import { entityKey, personalisationFor } from "@/src/types/overlay";
-import { usePersonalLayer } from "./usePersonalLayer";
+import { usePersonalLayer, type PersonalLayerState } from "./usePersonalLayer";
 
 /** Where the "show other terms" preference lives. */
 const SHOW_OTHER_KEY = "prefs.showOtherTerms";
@@ -41,6 +41,15 @@ export interface CourseGroupsState extends CourseGroups<Course> {
   isCourseHidden: (courseId: number) => boolean;
   /** False until the overlay has loaded, to avoid flashing hidden courses. */
   ready: boolean;
+  /**
+   * The personal layer itself, for the parts of it that are not about courses —
+   * manual tasks and the Gradescope mapping.
+   *
+   * Exposed through this hook rather than called separately because
+   * `usePersonalLayer` holds state: two instances would drift apart, and a manual
+   * task added in one would be invisible to the other until a reload.
+   */
+  personal: PersonalLayerState;
 }
 
 export function useCourseGroups(courses: Course[], now: Date): CourseGroupsState {
@@ -122,5 +131,6 @@ export function useCourseGroups(courses: Course[], now: Date): CourseGroupsState
     resetOrder: personal.clearCourseOrder,
     isCourseHidden,
     ready: personal.ready,
+    personal,
   };
 }

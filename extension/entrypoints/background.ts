@@ -27,7 +27,11 @@ import {
 } from "@/src/canvas/api";
 import { CanvasError, SessionExpiredError } from "@/src/canvas/errors";
 import { groupCoursesByTerm } from "@/src/canvas/terms";
+import { fetchGradescope } from "@/src/gradescope/api";
+import { mergeTasks } from "@/src/gradescope/tasks";
 import { cancelJob, dismissJob, readJob, runDownloadJob } from "@/src/lib/downloads";
+import { loadLayer } from "@/src/lib/overlay-store";
+import { closeOffscreenDocument } from "@/src/lib/parse-bridge";
 import {
   EMPTY_SNAPSHOT,
   type Request,
@@ -99,22 +103,44 @@ async function refresh(): Promise<Snapshot> {
     // thing on a shared university service is not to open twenty at once.
     for (const course of current) {
       try {
-        content[String(course.id)] = await fetchCourseContent(course.id);
+        // The previous content is passed in so page bodies already parsed are not
+        // fetched again; see `attachEmbeddedFiles`.
+        content[String(course.id)] = await fetchCourseContent(
+          course.id,
+          previous.content[String(course.id)],
+        );
       } catch (error) {
         // One unreadable course must not cost the other three.
         console.warn("[canvas-archiver] content failed for", course.id, error);
       }
     }
 
+    /*
+     * Gradescope, after Canvas.
+     *
+     * Sequenced rather than parallel for a reason beyond politeness: the course
+     * mapping needs the Canvas course list to match against. It is also the
+     * failure-tolerant half — `fetchGradescope` reports its own state instead of
+     * throwing, so a dead Gradescope session cannot take a good Canvas refresh
+     * down with it.
+     *
+     * The personal layer is read here because it holds the manual course-mapping
+     * overrides. The worker has no React, but `chrome.storage.local` is the same
+     * storage from every context.
+     */
+    const layer = await loadLayer();
+    const gradescope = await fetchGradescope(current, layer, new Date());
+
     const snapshot: Snapshot = {
       user,
       allCourses,
-      tasks,
+      tasks: mergeTasks(tasks, gradescope.tasks),
       content,
       announcements,
       lastLookedAt: await getLastLooked(),
       fetchedAt: new Date().toISOString(),
       error: null,
+      gradescope: gradescope.report,
     };
     await saveSnapshot(snapshot);
     return snapshot;
@@ -125,6 +151,11 @@ async function refresh(): Promise<Snapshot> {
     const failed: Snapshot = { ...previous, error: describeError(error) };
     await saveSnapshot(failed);
     return failed;
+  } finally {
+    // The offscreen parser is created on demand and is not worth keeping alive
+    // between refreshes half an hour apart — the worker that owns it will have
+    // been killed long before then anyway.
+    await closeOffscreenDocument();
   }
 }
 
@@ -214,8 +245,9 @@ export default defineBackground(() => {
         case "START_DOWNLOAD":
           return runDownloadJob(
             message.label,
-            { term: message.term, course: message.course, module: message.module },
+            { term: message.term, course: message.course },
             message.items,
+            { force: message.force },
           );
         default:
           return undefined;

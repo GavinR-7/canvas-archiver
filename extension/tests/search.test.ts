@@ -104,9 +104,37 @@ describe("searchMaterials", () => {
 
 describe("filesInModule / filesInCourse", () => {
   it("collects only downloadable files, in instructor order", () => {
-    expect(filesInModule(ece3140.modules[0]!)).toEqual([
-      { fileId: 101, title: "lec08-uart.pdf" },
+    expect(filesInModule(ece3140.modules[0]!).map((f) => f.title)).toEqual([
+      "lec08-uart.pdf",
     ]);
+  });
+
+  /**
+   * The acceptance test for a structured course download.
+   *
+   * A file's folder is module, then SubHeader. This is what makes ECE 3140's
+   * "Lecture Slides:" a directory on disk rather than a lost grouping, and it is
+   * the piece that was missing: a job used to carry one folder for every file it
+   * wrote, so a course download *could not* express this.
+   */
+  it("gives each file its module and SubHeader as folder segments", () => {
+    expect(filesInModule(ece3140.modules[0]!)[0]).toMatchObject({
+      fileId: 101,
+      folder: ["Week 4 — Serial I/O", "Lecture Slides:"],
+    });
+  });
+
+  it("drops the module segment when the module itself is what was asked for", () => {
+    // Downloading one module must not nest it inside a folder of its own name.
+    expect(
+      filesInModule(ece3140.modules[0]!, { includeModuleSegment: false })[0]?.folder,
+    ).toEqual(["Lecture Slides:"]);
+  });
+
+  it("carries updated_at, which is how a repeat download knows to skip", () => {
+    // `details.updatedAt` is null in this fixture, so createdAt stands in — the
+    // point is that *something* comparable travels with the file.
+    expect(filesInModule(ece3140.modules[0]!)[0]?.updatedAt).toBe("2026-09-20T00:00:00Z");
   });
 
   it("collects across all modules of a course", () => {
@@ -115,7 +143,76 @@ describe("filesInModule / filesInCourse", () => {
     ]);
   });
 
+  it("keeps each module's own folder in a whole-course download", () => {
+    expect(filesInCourse(ece3030).map((f) => f.folder)).toEqual([
+      ["Course Notes"], ["Course Notes"],
+    ]);
+  });
+
   it("returns nothing for missing content", () => {
     expect(filesInCourse(undefined)).toEqual([]);
+  });
+});
+
+/**
+ * ECE 3250: every module item is a Page, and the PDFs are links in the page body.
+ *
+ * Before `embeddedFiles`, this course reported no files at all and offered no
+ * Download button — the extension faithfully showed what the Modules API said and
+ * was useless for it.
+ */
+describe("files embedded in pages", () => {
+  const page = (id: number, title: string, files: { fileId: number; title: string; filename: string | null }[]) => {
+    const row = item(id, id, title, "Page");
+    row.pageUrl = title.toLowerCase().replace(/\s+/g, "-");
+    row.embeddedFiles = files;
+    return row;
+  };
+
+  const ece3250: CourseContent = {
+    courseId: 3, shape: "modules", fileTree: null, fetchedAt: "", gaps: [],
+    modules: [
+      {
+        id: 30, name: "Unit 2 — Monographs", position: 2, published: true,
+        state: "unlocked", unlockAt: null, itemCount: 2,
+        sections: groupModuleItems([
+          page(300, "Monograph draft of 20 August 2022", [
+            { fileId: 900, title: "Monograph draft of 20 August 2022", filename: "Monograph_20Aug22.pdf" },
+          ]),
+          page(301, "Reading list", []),
+        ]),
+      },
+    ],
+  };
+
+  it("offers the linked file for download, named by its filename", () => {
+    expect(filesInCourse(ece3250)).toEqual([
+      {
+        fileId: 900,
+        title: "Monograph_20Aug22.pdf",
+        folder: ["Unit 2 — Monographs"],
+        updatedAt: null,
+      },
+    ]);
+  });
+
+  it("makes the linked file searchable, with the page as its context", () => {
+    const hits = searchMaterials(
+      [course(3, "ECE 3250", "Mathematics of Signal and System Design")],
+      { "3": ece3250 },
+      "monograph_20aug",
+    );
+    expect(hits.map((h) => ({ title: h.title, fileId: h.fileId }))).toEqual([
+      { title: "Monograph_20Aug22.pdf", fileId: 900 },
+    ]);
+    expect(hits[0]?.context).toBe(
+      "Unit 2 — Monographs · Monograph draft of 20 August 2022",
+    );
+  });
+
+  it("a page with no linked files contributes nothing", () => {
+    // `embeddedFiles: []` records that the body *was* read and held no files —
+    // distinct from the field being absent, which means we never looked.
+    expect(filesInCourse(ece3250).filter((f) => f.fileId === 301)).toEqual([]);
   });
 });
