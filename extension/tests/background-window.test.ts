@@ -20,9 +20,9 @@ async function refresh() {
   let listener!: (message: { type: string }, sender: unknown, reply: (snapshot: Snapshot) => void) => boolean;
   vi.stubGlobal("defineBackground", (setup: () => void) => setup());
   vi.stubGlobal("chrome", {
-    alarms: { get: async () => ({}), clear: async () => {}, onAlarm: { addListener: vi.fn() } },
+    alarms: { get: async () => undefined, create: vi.fn(async () => {}), clear: async () => {}, onAlarm: { addListener: vi.fn() } },
     runtime: { onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
-    storage: { onChanged: { addListener: vi.fn() } },
+    storage: { onChanged: { addListener: vi.fn() }, local: { get: async () => ({}), set: async () => {} } },
   });
   await import("@/entrypoints/background");
   return new Promise<Snapshot>((resolve) => listener({ type: "REFRESH" }, {}, resolve));

@@ -36,7 +36,7 @@ async function runSync(options: { source?: "planner" | "syllabus"; status?: numb
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.stubGlobal("defineBackground", (setup: () => void) => setup());
   vi.stubGlobal("chrome", {
-    alarms: { get: async () => ({}), clear: async () => {}, onAlarm: { addListener: vi.fn() } },
+    alarms: { get: async () => undefined, create: vi.fn(async () => {}), clear: async () => {}, onAlarm: { addListener: vi.fn() } },
     runtime: { onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
     storage: {
       onChanged: { addListener: vi.fn() },
