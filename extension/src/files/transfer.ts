@@ -159,51 +159,76 @@ export async function acquireCanvasFile(item: PlannedItem, deps: TransferDeps, a
   );
 }
 
-/** "C:\\Users\\g\\Downloads\\Cornell\\CS 3700\\a (1).pdf" -> "Cornell/CS 3700/a (1).pdf"; falls back to the planned name. */
-export function downloadsRelative(absolute: string | undefined, planned: string): string {
-  const parts = (absolute ?? "").replace(/\\/g, "/").split("/");
-  const at = parts.lastIndexOf("Downloads");
-  return at >= 0 && at < parts.length - 1 ? parts.slice(at + 1).join("/") : planned;
+/** Match the planned directory to the final Chrome path without relying on the name of the Downloads root. */
+export function downloadsRelative(absolute: string | undefined, planned: string): string | undefined {
+  if (!absolute) return undefined;
+  const expected = planned.split("/");
+  const actual = absolute.replace(/\\/g, "/").split("/").slice(-expected.length);
+  if (actual.length !== expected.length || !actual.at(-1) ||
+      !expected.slice(0, -1).every((part, index) => part === actual[index])) return undefined;
+  return actual.join("/");
 }
 
 /**
- * The real downloader: starts the download, waits for it to finish, returns the bytes
- * written and where they landed. A clash with an existing file is renamed, never overwritten.
- * The browser's history record (which holds the signed address) is erased on every exit.
+ * The real downloader: wait for a completed Chrome download and read back the
+ * final name and size. A name clash is renamed. Remove only the download's
+ * history entry, which may contain a signed URL.
  */
 export function browserDownload(timeoutMs = 10 * 60_000): (url: string, filename: string) => Promise<Downloaded> {
   return (url, filename) =>
     new Promise<Downloaded>((resolve, reject) => {
       let id: number | undefined;
-      const timer = setTimeout(() => done(new Error("timed out")), timeoutMs);
-      const listener = (delta: chrome.downloads.DownloadDelta) => {
-        if (delta.id !== id) return;
-        if (delta.state?.current === "complete") {
-          void chrome.downloads.search({ id }).then((found) => done(null, { size: found[0]?.fileSize ?? 0, savedTo: downloadsRelative(found[0]?.filename, filename) }));
-        } else if (delta.state?.current === "interrupted" || delta.error) {
-          done(new Error(delta.error?.current ?? "interrupted"));
-        }
+      let settled = false;
+      const erase = (downloadId: number) => {
+        void chrome.downloads.erase({ id: downloadId }).catch(() => undefined);
       };
-      const done = (error: Error | null, got?: Downloaded) => {
+      const clean = () => {
+        settled = true;
         clearTimeout(timer);
         chrome.downloads.onChanged.removeListener(listener);
-        // Remove the history record (not the file): it holds the signed address.
-        if (id !== undefined) void chrome.downloads.erase({ id }).catch(() => undefined);
-        if (error) reject(new Error(scrubUrls(error.message)));
-        else resolve(got as Downloaded);
+        if (id !== undefined) erase(id);
       };
+      const fail = (message: unknown) => {
+        if (settled) return;
+        clean();
+        const text = message instanceof Error ? message.message : String(message);
+        reject(new Error(scrubUrls(text)));
+      };
+      const inspect = async (downloadId: number, terminalEvent: boolean) => {
+        const [item] = await chrome.downloads.search({ id: downloadId });
+        if (settled) return;
+        if (item?.id === downloadId && item.state === "interrupted") {
+          fail(item.error ?? "interrupted");
+          return;
+        }
+        if (item?.id === downloadId && item.state === "complete") {
+          const savedTo = downloadsRelative(item.filename, filename);
+          if (!savedTo || !Number.isSafeInteger(item.fileSize) || item.fileSize < 0) {
+            fail("completed download's path or size could not be confirmed");
+            return;
+          }
+          clean();
+          resolve({ size: item.fileSize, savedTo });
+        } else if (terminalEvent) {
+          fail("completed download could not be confirmed");
+        }
+      };
+      const listener = (delta: chrome.downloads.DownloadDelta) => {
+        if (delta.id !== id) return;
+        if (delta.state?.current === "interrupted" || delta.error?.current) fail(delta.error?.current ?? "interrupted");
+        else if (delta.state?.current === "complete") void inspect(delta.id, true).catch(fail);
+      };
+      const timer = setTimeout(() => fail("timed out"), timeoutMs);
       chrome.downloads.onChanged.addListener(listener);
       chrome.downloads
         .download({ url, filename, conflictAction: "uniquify" })
         .then((started) => {
-          if (started === undefined) return done(new Error(chrome.runtime.lastError?.message ?? "did not start"));
+          if (started === undefined) return fail(chrome.runtime.lastError?.message ?? "did not start");
+          if (settled) return erase(started);
           id = started;
           // It may have finished before we knew its id.
-          return chrome.downloads.search({ id }).then(([found]) => {
-            if (found?.state === "complete") done(null, { size: found.fileSize, savedTo: downloadsRelative(found.filename, filename) });
-            else if (found?.state === "interrupted") done(new Error(found.error ?? "interrupted"));
-          });
+          return inspect(started, false);
         })
-        .catch((error: unknown) => done(error instanceof Error ? error : new Error(String(error))));
+        .catch(fail);
     });
 }

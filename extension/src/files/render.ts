@@ -22,7 +22,11 @@ export function stripActiveContent(html: string): string {
 }
 
 /** `links` maps a Canvas file id to the relative path it was saved at; those links in the body are rewritten. */
-export function renderDocument(doc: CanvasDocument, links: ReadonlyMap<number, string> = new Map()): string {
+export function renderDocument(
+  doc: CanvasDocument,
+  links: ReadonlyMap<number, string> = new Map(),
+  unavailable: ReadonlySet<number> = new Set(),
+): string {
   const meta = [
     `Source: canvas:${doc.kind}/${doc.key}`,
     doc.modifiedAt ? `Modified: ${doc.modifiedAt}` : null,
@@ -41,7 +45,7 @@ export function renderDocument(doc: CanvasDocument, links: ReadonlyMap<number, s
 <body>
 <h1>${escapeHtml(doc.title)}</h1>
 <p><small>${meta}</small></p>
-${rewriteFileLinks(stripActiveContent(doc.html), links)}
+${rewriteFileLinks(stripActiveContent(doc.html), links, undefined, unavailable)}
 </body>
 </html>
 `;

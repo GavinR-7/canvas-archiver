@@ -120,8 +120,13 @@ const escapeAttr = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "
  * file id to the link. The original Canvas address is kept in `data-canvas-href`.
  * A link to a file that was not saved is left as it was.
  */
-export function rewriteFileLinks(html: string, links: ReadonlyMap<number, string>, canvasOrigin: string = DEFAULT_CANVAS_ORIGIN): string {
-  if (links.size === 0) return html;
+export function rewriteFileLinks(
+  html: string,
+  links: ReadonlyMap<number, string>,
+  canvasOrigin: string = DEFAULT_CANVAS_ORIGIN,
+  unavailable: ReadonlySet<number> = new Set(),
+): string {
+  if (links.size === 0 && unavailable.size === 0) return html;
   html = html.replace(IMG, (tag) => {
     const id = imageFileId(tag, canvasOrigin);
     const link = id === null ? undefined : links.get(id);
@@ -135,8 +140,14 @@ export function rewriteFileLinks(html: string, links: ReadonlyMap<number, string
     const id = anchorFileId(tag);
     const link = id === null ? undefined : links.get(id);
     const href = HREF.exec(tag);
-    if (link === undefined || !href) return tag;
+    if (!href) return tag;
     const original = unquote(href[2] as string);
+    if (link === undefined) {
+      // A relative Canvas attachment URL is otherwise a broken file:// link in the saved page.
+      if (id === null || !unavailable.has(id) || !original.startsWith("/") || original.startsWith("//")) return tag;
+      const online = new URL(original, canvasOrigin);
+      return online.origin === canvasOrigin ? tag.replace(HREF, `$1"${escapeAttr(online.href)}"`) : tag;
+    }
     const swapped = tag.replace(HREF, `$1"${escapeAttr(link)}"`);
     return swapped.replace(/^<a\b/i, `<a data-canvas-href="${escapeAttr(original)}"`);
   });

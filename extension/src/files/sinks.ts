@@ -171,8 +171,8 @@ export function conditionalHeaders(validator: string | null | undefined): Record
 /**
  * Hands the URL to the browser's own downloader. Lands under the default
  * Downloads folder (an extension cannot change that), keeping the planned
- * relative path. It cannot see the disk, hash, or keep a manifest, so every
- * run saves everything again (`keepsRecords` false).
+ * relative path. Chrome confirms completion and reports the resulting name.
+ * This sink cannot check the disk on a later run, hash, or keep a manifest.
  */
 export function downloadsSink(): FileSink {
   return {
@@ -194,13 +194,8 @@ export function downloadsSink(): FileSink {
           throw new Error("Refusing to download from a host that is not Canvas");
         }
       }
-      const id = await chrome.downloads.download({
-        url,
-        filename: item.path.join("/"),
-        conflictAction: "uniquify",
-      });
-      if (id === undefined) throw new Error(chrome.runtime.lastError?.message ?? "Download did not start");
-      return { size: item.size, sha256: null };
+      const { size, savedTo } = await browserDownload()(url, item.path.join("/"));
+      return { size, sha256: null, method: "downloads", savedTo };
     },
   };
 }

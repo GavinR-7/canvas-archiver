@@ -150,8 +150,9 @@ describe("scrubbing and the real downloader", () => {
   });
 
   it("maps a Windows Downloads path to the Downloads-relative one", () => {
-    expect(downloadsRelative("C:\\Users\\g\\Downloads\\Cornell\\CS 3700\\a (1).pdf", "p")).toBe("Cornell/CS 3700/a (1).pdf");
-    expect(downloadsRelative(undefined, "Cornell/a.pdf")).toBe("Cornell/a.pdf");
+    expect(downloadsRelative("C:\\Users\\g\\Downloads\\Cornell\\CS 3700\\a (1).pdf", "Cornell/CS 3700/a.pdf")).toBe("Cornell/CS 3700/a (1).pdf");
+    expect(downloadsRelative(undefined, "Cornell/a.pdf")).toBeUndefined();
+    expect(downloadsRelative("/tmp/outside/a.pdf", "Cornell/a.pdf")).toBeUndefined();
   });
 
   it("never overwrites, and erases the history record on success and on failure", async () => {

@@ -26,7 +26,9 @@ import {
 } from "./manifest";
 import type { Layout } from "./layout";
 import { scrubUrls, type Method } from "./transfer";
-import type { CoursePlan, ItemRole, PlannedItem } from "./plan";
+import { fileSource, type CoursePlan, type ItemRole, type PlannedItem } from "./plan";
+import { relativeLink } from "./attachments";
+import { renderDocument } from "./render";
 
 export interface SaveResult {
   size: number;
@@ -71,7 +73,7 @@ export interface RunResult {
   saved: number;
   unchanged: number;
   failed: number;
-  /** Of `saved`, how many the browser's downloader wrote under Downloads because the file host refused a direct read. */
+  /** Of `saved`, how many the browser's downloader confirmed under Downloads. */
   viaDownloads: number;
   /** Of `unchanged`, how many are only in Downloads from an earlier run (so not in the archive folder). */
   alreadyInDownloads: number;
@@ -126,7 +128,9 @@ export async function runArchive(
 
   const queue = active.flatMap((plan) => plan.items.map((item) => ({ plan, item })));
   const saved: SavedRecord[] = [];
-  let next = 0;
+  // Plans keep their layout preview. Pages with attachment links wait until the file's actual destination is known.
+  const filesByCourse = new Map<number, Map<string, ItemOutcome>>();
+  const encoder = new TextEncoder();
   let sinceCheckpoint = 0;
   let viaDownloads = 0;
   let checkpointing: Promise<void> | null = null;
@@ -147,6 +151,19 @@ export async function runArchive(
   const one = async ({ plan, item }: (typeof queue)[number]): Promise<ItemOutcome> => {
     const manifest = manifests.get(plan.courseId) as CourseManifest;
     try {
+      if (item.document) {
+        const links = new Map<number, string>();
+        const unavailable = new Set<number>();
+        for (const [id, plannedLink] of item.document.links) {
+          const outcome = filesByCourse.get(plan.courseId)?.get(fileSource(id));
+          if (!outcome || outcome.status === "failed") unavailable.add(id);
+          else if (!outcome.inDownloads) links.set(id, plannedLink);
+          else if (!sink.keepsRecords) links.set(id, relativeLink(item.path.slice(0, -1), outcome.inDownloads.split("/")));
+          else unavailable.add(id);
+        }
+        const content = renderDocument(item.document.original, links, unavailable);
+        item = { ...item, content, size: encoder.encode(content).length };
+      }
       // A file the browser downloaded lives under Downloads, not in this folder: there is nothing here to verify.
       const onDisk = layout.verifyDisk && sink.keepsRecords && manifest.entries[item.source]?.method !== "downloads" ? await sink.size(item.path) : undefined;
       const prior = manifest.entries[item.source];
@@ -208,21 +225,31 @@ export async function runArchive(
     }
   };
 
-  const worker = async () => {
-    while (!signal?.aborted) {
-      const entry = queue[next++];
-      if (!entry) return;
-      const outcome = await one(entry);
-      outcomes.push(outcome);
-      if (outcome.status === "saved" && ++sinceCheckpoint >= CHECKPOINT_EVERY) {
-        sinceCheckpoint = 0;
-        await checkpoint();
+  const run = async (entries: typeof queue) => {
+    let next = 0;
+    const worker = async () => {
+      while (!signal?.aborted) {
+        const entry = entries[next++];
+        if (!entry) return;
+        const outcome = await one(entry);
+        outcomes.push(outcome);
+        if (entry.item.url) {
+          const files = filesByCourse.get(entry.plan.courseId) ?? new Map<string, ItemOutcome>();
+          files.set(outcome.source, outcome);
+          filesByCourse.set(entry.plan.courseId, files);
+        }
+        if (outcome.status === "saved" && ++sinceCheckpoint >= CHECKPOINT_EVERY) {
+          sinceCheckpoint = 0;
+          await checkpoint();
+        }
+        onProgress?.(outcomes.length - refusedItems, queue.length, outcome);
       }
-      onProgress?.(outcomes.length - refusedItems, queue.length, outcome);
-    }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
   };
 
-  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  await run(queue.filter(({ item }) => !item.document));
+  await run(queue.filter(({ item }) => item.document));
   await checkpointing;
   await persist();
 

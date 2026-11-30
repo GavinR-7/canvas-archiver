@@ -103,6 +103,8 @@ export interface PlannedItem {
   imageOnly?: boolean;
   /** What kind of thing it is, so a run can say what changed ("3 attachments, 2 images") instead of one lump. */
   role?: ItemRole;
+  /** Render these links against actual destinations after their transfers settle. */
+  document?: { original: CanvasDocument; links: Array<[number, string]> };
 }
 
 export type ItemRole = "file" | "page" | "attachment" | "image" | "handout";
@@ -246,7 +248,7 @@ export function planCourse(
       dir: target,
       name: layout.documentName(doc),
       doc,
-      // Built after the files are named, so the links in the page point at where they landed.
+      // Preview uses planned paths. The runner confirms each attachment before writing the page.
       build: (name) => {
         const links = new Map<number, string>();
         for (const id of doc.attachmentIds ?? []) {
@@ -263,6 +265,7 @@ export function planCourse(
           url: null,
           content,
           role: "page",
+          ...(links.size ? { document: { original: doc, links: [...links] } } : {}),
         };
       },
     });
