@@ -24,9 +24,9 @@ it("joins manual syncs arriving during an alarm's upload, then permits the next 
   let message!: (value: { type: string }, sender: unknown, reply: (value: unknown) => void) => boolean;
   vi.stubGlobal("defineBackground", (setup: () => void) => setup());
   vi.stubGlobal("chrome", {
-    alarms: { get: async () => ({}), clear: async () => {}, onAlarm: { addListener: (fn: typeof alarm) => { alarm = fn; } } },
+    alarms: { get: async () => undefined, create: vi.fn(async () => {}), clear: async () => {}, onAlarm: { addListener: (fn: typeof alarm) => { alarm = fn; } } },
     runtime: { onInstalled: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof message) => { message = fn; } } },
-    storage: { onChanged: { addListener: vi.fn() } },
+    storage: { onChanged: { addListener: vi.fn() }, local: { get: async () => ({}), set: async () => {} } },
   });
   await import("@/entrypoints/background");
   alarm({ name: "refresh-and-sync" });
