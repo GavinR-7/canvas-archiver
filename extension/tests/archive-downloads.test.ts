@@ -1,23 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { subsetPlan } from "@/src/files/browse";
 import { archiveLayout } from "@/src/files/layout";
-import { emptyManifest, hashText, type CourseManifest } from "@/src/files/manifest";
+import { hashText } from "@/src/files/manifest";
 import { planCourse } from "@/src/files/plan";
-import { runArchive, type FileSink, type ManifestStore } from "@/src/files/runner";
-import { downloadsSink } from "@/src/files/sinks";
+import { runArchive, type FileSink } from "@/src/files/runner";
+import { downloadsSink, folderManifestStore } from "@/src/files/sinks";
 import { browserDownload } from "@/src/files/transfer";
 
 const attachmentUrl = "https://canvas.cornell.edu/courses/7/files/101?wrap=1";
 const downloadUrl = "https://canvas.cornell.edu/files/101/download?verifier=fixture";
 const course = { id: 7, name: "Fixture", courseCode: "TEST 1000" };
 
-const fixture = (modifiedAt = "t1", href = attachmentUrl) => planCourse(course, {
+const fixture = (modifiedAt = "t1", href = attachmentUrl, paragraph = "Read") => planCourse(course, {
   documents: [{
     kind: "assignment",
     key: "1",
     title: "Exercise",
     modifiedAt: "t1",
     htmlUrl: "https://canvas.cornell.edu/courses/7/assignments/1",
-    html: '<p>Read <a href="' + href + '">attachment</a>.</p>',
+    html: '<p>' + paragraph + ' <a href="' + href + '">attachment</a>.</p>',
     attachmentIds: [101],
   }],
   folders: [], modules: [], files: [{
@@ -53,11 +54,6 @@ function mockFolder() {
   const disk = new Map<string, string>();
   let downloadedElsewhere = true;
   let failed = false;
-  let manifest = emptyManifest(course.id);
-  const store: ManifestStore = {
-    load: async () => structuredClone(manifest),
-    save: async (_plan, saved: CourseManifest) => { manifest = structuredClone(saved); },
-  };
   const sink: FileSink = {
     keepsRecords: true,
     size: async path => disk.get(path.join("/"))?.length ?? null,
@@ -72,10 +68,16 @@ function mockFolder() {
     },
   };
   return {
-    sink, store,
+    sink, store: folderManifestStore(sink),
     page: () => [...disk.entries()].find(([path]) => path.endsWith("Exercise.html"))?.[1] ?? "",
     saveLocally: () => { downloadedElsewhere = false; },
     interrupt: () => { failed = true; },
+    removeAttachment: () => {
+      for (const path of disk.keys()) if (path.endsWith("attachment.pdf")) disk.delete(path);
+    },
+    shortenAttachment: () => {
+      for (const path of disk.keys()) if (path.endsWith("attachment.pdf")) disk.set(path, "cut");
+    },
   };
 }
 
@@ -158,4 +160,30 @@ describe("archive attachment delivery", () => {
     expect(html).toContain('href="attachment%20(1).pdf"');
     expect(html).not.toContain('href="attachment.pdf"');
   });
+
+  it.each(["verified", "missing", "shortened", "outdated", "Downloads-only"] as const)(
+    "uses the correct attachment link after resaving only the page when the old result is %s",
+    async state => {
+      const archive = mockFolder();
+      archive.saveLocally();
+      await runArchive([fixture()], archiveLayout, archive.sink, archive.store);
+      expect(archive.page()).toContain('href="attachment.pdf"');
+
+      if (state === "missing") archive.removeAttachment();
+      if (state === "shortened") archive.shortenAttachment();
+      const plan = fixture(state === "outdated" ? "t2" : "t1", attachmentUrl, "Updated instructions:");
+      const pageOnly = subsetPlan(plan, new Set(["canvas:assignment/1"]));
+      const sink = state === "Downloads-only" ? { ...archive.sink, keepsRecords: false } : archive.sink;
+      const result = await runArchive([pageOnly], archiveLayout, sink, archive.store);
+
+      expect(result).toMatchObject({ saved: 1, failed: 0 });
+      expect(archive.page()).toContain("Updated instructions:");
+      if (state === "verified") {
+        expect(archive.page()).toContain('href="attachment.pdf"');
+      } else {
+        expect(archive.page()).toContain('href="' + attachmentUrl + '"');
+        expect(archive.page()).not.toContain('href="attachment.pdf"');
+      }
+    },
+  );
 });

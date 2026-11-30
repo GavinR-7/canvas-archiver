@@ -154,12 +154,26 @@ export async function runArchive(
       if (item.document) {
         const links = new Map<number, string>();
         const unavailable = new Set<number>();
-        for (const [id, plannedLink] of item.document.links) {
-          const outcome = filesByCourse.get(plan.courseId)?.get(fileSource(id));
-          if (!outcome || outcome.status === "failed") unavailable.add(id);
-          else if (!outcome.inDownloads) links.set(id, plannedLink);
-          else if (!sink.keepsRecords) links.set(id, relativeLink(item.path.slice(0, -1), outcome.inDownloads.split("/")));
-          else unavailable.add(id);
+        const pageDirectory = item.path.slice(0, -1);
+        for (const attachment of item.document.attachments) {
+          const { id, path } = attachment;
+          const source = fileSource(id);
+          const outcome = filesByCourse.get(plan.courseId)?.get(source);
+          const prior = manifest.entries[source];
+          // Browse can resave a page without selecting its attachment. Use the same
+          // version/path comparison as a regular save, then verify the actual bytes
+          // are still present under this archive's chosen directory capability.
+          const confirmedArchiveCopy = !outcome && keep && layout.verifyDisk && prior &&
+            prior.method !== "downloads" &&
+            decide({ ...attachment, content: null }, prior) === "unchanged" &&
+            (await sink.size(path).catch(() => null)) === prior.size;
+          if (confirmedArchiveCopy || (outcome && outcome.status !== "failed" && !outcome.inDownloads)) {
+            links.set(id, relativeLink(pageDirectory, path));
+          } else if (outcome && outcome.status !== "failed" && outcome.inDownloads && !sink.keepsRecords) {
+            links.set(id, relativeLink(pageDirectory, outcome.inDownloads.split("/")));
+          } else {
+            unavailable.add(id);
+          }
         }
         const content = renderDocument(item.document.original, links, unavailable);
         item = { ...item, content, size: encoder.encode(content).length };

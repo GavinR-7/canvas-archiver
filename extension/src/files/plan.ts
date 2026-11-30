@@ -85,6 +85,13 @@ export interface CourseSources {
   unresolvedFileIds?: number[];
 }
 
+interface PlannedAttachment {
+  id: number;
+  path: string[];
+  size: number;
+  modifiedAt: string | null;
+}
+
 export interface PlannedItem {
   /** Stable id: `canvas:file/<id>`, `canvas:page/<slug>`, `canvas:assignment/<id>`, ... */
   source: string;
@@ -104,7 +111,7 @@ export interface PlannedItem {
   /** What kind of thing it is, so a run can say what changed ("3 attachments, 2 images") instead of one lump. */
   role?: ItemRole;
   /** Render these links against actual destinations after their transfers settle. */
-  document?: { original: CanvasDocument; links: Array<[number, string]> };
+  document?: { original: CanvasDocument; attachments: PlannedAttachment[] };
 }
 
 export type ItemRole = "file" | "page" | "attachment" | "image" | "handout";
@@ -159,7 +166,7 @@ export function planCourse(
   const folderById = new Map(folders.map((entry) => [entry.id, entry.fullName]));
   const placed = new Set<number>();
   const skipped: SkippedFile[] = [];
-  const savedPath = new Map<number, string[]>();
+  const plannedAttachments = new Map<number, PlannedAttachment>();
   const entries: { dir: string[]; name: string; fileId?: number; doc?: CanvasDocument; build: (name: string) => PlannedItem }[] = [];
 
   // An id is image-only when every document that names it shows it as an image and no module holds it.
@@ -250,11 +257,11 @@ export function planCourse(
       doc,
       // Preview uses planned paths. The runner confirms each attachment before writing the page.
       build: (name) => {
-        const links = new Map<number, string>();
-        for (const id of doc.attachmentIds ?? []) {
-          const at = savedPath.get(id);
-          if (at) links.set(id, relativeLink(target, at));
-        }
+        const attachments = (doc.attachmentIds ?? []).flatMap(id => {
+          const attachment = plannedAttachments.get(id);
+          return attachment ? [attachment] : [];
+        });
+        const links = new Map(attachments.map(attachment => [attachment.id, relativeLink(target, attachment.path)]));
         const content = renderDocument(doc, links);
         return {
           source: documentSource(doc),
@@ -265,7 +272,7 @@ export function planCourse(
           url: null,
           content,
           role: "page",
-          ...(links.size ? { document: { original: doc, links: [...links] } } : {}),
+          ...(attachments.length ? { document: { original: doc, attachments } } : {}),
         };
       },
     });
@@ -291,7 +298,10 @@ export function planCourse(
     if (entry.doc) continue;
     const item = entry.build(name);
     items.push(item);
-    if (entry.fileId !== undefined) savedPath.set(entry.fileId, item.path);
+    if (entry.fileId !== undefined) {
+      const { path, size, modifiedAt } = item;
+      plannedAttachments.set(entry.fileId, { id: entry.fileId, path, size, modifiedAt });
+    }
   }
   for (const { entry, name } of named) if (entry.doc) items.push(entry.build(name));
 
