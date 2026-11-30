@@ -104,7 +104,7 @@ export function hashText(text: string): string {
  *   truncated locally is fetched again. `undefined` means "not checked".
  */
 export function decide(
-  item: PlannedItem,
+  item: Pick<PlannedItem, "path" | "size" | "modifiedAt" | "content" | "session">,
   entry: ManifestEntry | undefined,
   onDiskSize?: number | null,
 ): Decision {
