@@ -24,6 +24,7 @@ import {
   fetchUser,
 } from "@/src/canvas/api";
 import { CanvasError, SessionExpiredError } from "@/src/canvas/errors";
+import { describeSkips, takeSkips } from "@/src/canvas/skips";
 import {
   EMPTY_SNAPSHOT,
   type Request,
@@ -96,6 +97,7 @@ async function refresh(): Promise<Snapshot> {
   const previous = await loadSnapshot();
   const now = new Date();
   const dueWindow = taskWindow(now, DEADLINE_LOOKAHEAD_DAYS, DEADLINE_OVERDUE_DAYS);
+  takeSkips(); // start this refresh with an empty skip list
   const previousAll = [...new Map([...previous.tasks, ...(previous.exams ?? [])].map((task) => [task.id, task])).values()];
 
   // Fetch once out to the exam horizon; retain the shared due.json window in tasks.
@@ -161,6 +163,7 @@ async function refresh(): Promise<Snapshot> {
       edError,
       syllabusError,
       sourceCompleteness: { canvas: planner.complete, gradescope: gs.complete, syllabus: syllabusComplete, ed: edRead.complete },
+      skipped: describeSkips(takeSkips(), courses),
     };
     await saveSnapshot(snapshot);
     return snapshot;
@@ -177,6 +180,7 @@ async function refresh(): Promise<Snapshot> {
       error: describeError(error),
       gradescopeError: gs.error,
       sourceCompleteness: { canvas: false, gradescope: gs.complete, syllabus: false, ed: false },
+      skipped: describeSkips(takeSkips(), previous.courses),
     };
     await saveSnapshot(failed);
     return failed;

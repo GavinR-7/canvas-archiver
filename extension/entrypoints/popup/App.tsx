@@ -15,7 +15,7 @@ import { GRADESCOPE_ORIGIN } from "@/src/config/gradescope";
 import { OPEN_CANVAS_PROMPT, canvasTabIsActive } from "@/src/lib/canvas-tab";
 import { taskStatus } from "@/src/lib/task-status";
 import { describeDue } from "@/src/lib/time";
-import { EmptyState, ErrorBanner, ShowAllCourses, Spinner } from "@/src/ui/components";
+import { EmptyState, ErrorBanner, PartialSourceNote, ShowAllCourses, Spinner } from "@/src/ui/components";
 import { useCourseFilter } from "@/src/ui/useCourseFilter";
 import { useNow } from "@/src/ui/useNow";
 import { useSnapshot } from "@/src/ui/useSnapshot";
@@ -108,6 +108,12 @@ export default function App() {
       {error && (
         <div className="mb-3">
           <ErrorBanner error={error} canvasOrigin={DEFAULT_CANVAS_ORIGIN} />
+        </div>
+      )}
+
+      {snapshot.skipped && snapshot.skipped.length > 0 && (
+        <div className="mb-3">
+          <PartialSourceNote skipped={snapshot.skipped} />
         </div>
       )}
 

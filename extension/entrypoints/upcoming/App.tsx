@@ -22,7 +22,7 @@ import { taskStatus } from "@/src/lib/task-status";
 import { formatTime, localDayKey, relativeDay, relativeDistance } from "@/src/lib/time";
 import { useNow } from "@/src/ui/useNow";
 import type { Task } from "@/src/types/canvas";
-import { EmptyState, ErrorBanner, KindBadge, SourceBadge, Spinner, StatusBadge } from "@/src/ui/components";
+import { EmptyState, ErrorBanner, KindBadge, PartialSourceNote, SourceBadge, Spinner, StatusBadge } from "@/src/ui/components";
 import { useSnapshot } from "@/src/ui/useSnapshot";
 
 /** Group tasks by local calendar day, preserving due-date order. */
@@ -139,6 +139,12 @@ export default function App() {
         {error && (
           <div className="mb-6">
             <ErrorBanner error={error} canvasOrigin={DEFAULT_CANVAS_ORIGIN} />
+          </div>
+        )}
+
+        {snapshot.skipped && snapshot.skipped.length > 0 && (
+          <div className="mb-6">
+            <PartialSourceNote skipped={snapshot.skipped} />
           </div>
         )}
 

@@ -8,7 +8,7 @@
  */
 
 import { getAll, getOne } from "@/src/canvas/client";
-import { AccessDeniedError, NotFoundError } from "@/src/canvas/errors";
+import { skippable } from "@/src/canvas/skips";
 import { acquireCanvasFile } from "@/src/files/transfer";
 import { fileIdsIn } from "@/src/files/attachments";
 import { normalizeFile } from "@/src/files/api";
@@ -26,7 +26,7 @@ async function asFile(id: number, courseId: number): Promise<SyllabusFile | null
       const file = normalizeFile(await getOne<Raw>(path));
       if (file) return { id: file.id, name: file.displayName, updatedAt: file.updatedAt, url: file.url };
     } catch (error) {
-      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+      if (!skippable(error)) throw error;
     }
   }
   return null;
@@ -47,7 +47,7 @@ export function browserSyllabusDeps(): SyllabusFileDeps {
         const raw = await getOne<Raw>(`/courses/${course.id}`, { "include[]": ["syllabus_body"] });
         for (const id of fileIdsIn(typeof raw["syllabus_body"] === "string" ? raw["syllabus_body"] : "")) ids.add(id);
       } catch (error) {
-        if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+        if (!skippable(error)) throw error;
       }
       const found: SyllabusFile[] = [];
       for (const raw of await getAll<Raw>(`/courses/${course.id}/files`, { search_term: "syllabus" }, { maxPages: 2 })) {

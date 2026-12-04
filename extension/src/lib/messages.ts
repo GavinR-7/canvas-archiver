@@ -60,6 +60,8 @@ export interface Snapshot {
   syllabusError?: SnapshotError | null;
   /** Affirmative remote-source results; manual dates are local. Never inferred from null errors. Absent on legacy caches. */
   sourceCompleteness?: Record<Exclude<TaskSource, "manual">, boolean>;
+  /** T-2138: what Canvas refused (403/404) this refresh, one note per course, e.g. "ECE 3030: files, modules". A skip is not an error. */
+  skipped?: string[];
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
