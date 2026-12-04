@@ -97,3 +97,23 @@ it.each([undefined, "ed", "gradescope"] as const)("permits recognized empty resu
   expect(result.puts).toHaveLength(1);
   expect(result.remote.items).toEqual([]);
 });
+
+const plannerPath = "/api/v1/planner/items";
+const documentedAssignment = { course_id: "1", plannable_type: "assignment", plannable_id: "456",
+  plannable_date: "2026-10-26T12:00:00Z", plannable: { title: "Current deadline", due_at: "2026-10-26T12:00:00Z" } };
+
+it("keeps assignments when Canvas includes announcements and decimal string IDs", async () => {
+  const { snapshot } = await run({ source: "canvas", path: plannerPath,
+    payload: [documentedAssignment, { plannable_type: "announcement", plannable_id: 7 }] });
+  expect(snapshot.sourceCompleteness?.canvas).toBe(true);
+  expect(snapshot.tasks).toContainEqual(expect.objectContaining({ id: "assignment:456", courseId: 1 }));
+});
+
+it("displays valid planner rows without authorizing remote replacement when an item is unsupported", async () => {
+  const result = await run({ source: "canvas", path: plannerPath, cached: true,
+    payload: [documentedAssignment, { plannable_type: "sub_assignment", plannable_id: 9 }] });
+  expect(result.snapshot.sourceCompleteness?.canvas).toBe(false);
+  expect(result.snapshot.tasks.map(({ id }) => id)).toEqual(expect.arrayContaining(["assignment:456", result.cached.id]));
+  expect(result.puts).toEqual([]);
+  expect(result.remote).toEqual(result.initial);
+});

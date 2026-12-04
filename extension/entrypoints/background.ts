@@ -118,7 +118,7 @@ async function refresh(): Promise<Snapshot> {
     // has to exist before planner items are normalised.
     const [user, courses] = await Promise.all([fetchUser(), fetchActiveCourses()]);
     const planner = await fetchUpcomingTasks(courses, EXAM_DAYS, now, DEADLINE_OVERDUE_DAYS);
-    const tasks = planner.complete ? planner.tasks : previousAll.filter((task) => task.source === "canvas");
+    const tasks = retainedTasks(previous, "canvas", planner);
 
     // Dates written in prose (syllabus, Ed announcements) are best-effort: each
     // fails alone, and its previous result is kept rather than blanking.

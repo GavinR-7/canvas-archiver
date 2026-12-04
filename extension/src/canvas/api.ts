@@ -8,7 +8,7 @@
 import type { CanvasUser, Course, Task } from "@/src/types/canvas";
 import { getAll, getOne } from "./client";
 import { AccessDeniedError, NotFoundError, CanvasError } from "./errors";
-import { normalizeCourse, normalizePlannerItem, normalizeUser } from "./normalize";
+import { normalizeCourse, normalizePlannerItem, normalizeUser, plannerNumericId } from "./normalize";
 import { hasApiError, type TaskRead } from "@/src/lib/source-read";
 import { taskWindow, inTaskWindow } from "@/src/lib/task-window";
 import { byDueDate } from "@/src/lib/task-status";
@@ -82,28 +82,38 @@ export async function fetchUpcomingTasks(
     throw error;
   }
 
-  const knownIgnored = new Set(["wiki_page", "planner_note", "calendar_event", "assessment_request"]);
-  if (raw.some((entry) => {
-    if (!entry || typeof entry !== "object" || hasApiError(entry)) return true;
-    if (knownIgnored.has(String(entry["plannable_type"]))) return false;
+  const knownIgnored = new Set(["announcement", "wiki_page", "planner_note", "calendar_event", "assessment_request"]);
+  const readable = raw.filter((entry) => {
+    if (!entry || typeof entry !== "object" || hasApiError(entry)) return false;
+    const kind = String(entry["plannable_type"]);
+    if (knownIgnored.has(kind)) return true;
     const item = entry["plannable"] as Record<string, unknown> | undefined;
-    return !["assignment", "quiz", "discussion_topic"].includes(String(entry["plannable_type"])) ||
-      !item || typeof item !== "object" || hasApiError(item) || typeof item["title"] !== "string" ||
-      !Number.isSafeInteger(entry["plannable_id"] ?? item["id"]) ||
-      !Object.hasOwn(entry, "plannable_date") ||
-      (item["due_at"] !== undefined && item["due_at"] !== null && (typeof item["due_at"] !== "string" || !Number.isFinite(Date.parse(item["due_at"])))) ||
-      (entry["plannable_date"] !== null && !Number.isFinite(Date.parse(String(entry["plannable_date"]))));
-  })) {
-    return { tasks: [], complete: false, unavailableCourseIds: courses.map((course) => course.id), error: new CanvasError("Canvas returned an unreadable planner collection.") };
-  }
+    const due = item?.["due_at"];
+    const date = entry["plannable_date"];
+    return ["assignment", "quiz", "discussion_topic"].includes(kind) &&
+      !!item && typeof item === "object" && !hasApiError(item) && typeof item["title"] === "string" &&
+      plannerNumericId(entry["plannable_id"] ?? item["id"]) !== null &&
+      (due === undefined || due === null || validPlannerDate(due)) &&
+      (date === null || validPlannerDate(date));
+  });
   const lookup = new Map(courses.map((course) => [course.id, course]));
 
-  const tasks = raw
+  const tasks = readable
     .map((item) => normalizePlannerItem(item, lookup))
     .filter((task): task is Task => task !== null)
     // The planner respects its own window, but an item whose due date was
     // nudged after the fact can still arrive outside it.
     .filter((task) => inTaskWindow(task.dueAt, window))
     .sort(byDueDate);
-  return { tasks, complete: true, unavailableCourseIds: [], error: null };
+  const complete = readable.length === raw.length;
+  return {
+    tasks,
+    complete,
+    unavailableCourseIds: complete ? [] : courses.map((course) => course.id),
+    error: complete ? null : new CanvasError("Some Canvas planner entries could not be read."),
+  };
+}
+
+function validPlannerDate(value: unknown): boolean {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
