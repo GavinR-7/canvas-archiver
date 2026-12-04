@@ -41,13 +41,11 @@ describe("planner body shapes", () => {
     const garbage = "<html>" + "x".repeat(500) + "TAIL-NOT-LOGGED";
     stubFetch(garbage);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const read: Error | Awaited<ReturnType<typeof fetchUpcomingTasks>> = await fetchUpcomingTasks([course], 14, now).catch((e: Error) => e);
+    // One outcome: the read throws a CanvasError naming the non-JSON body. It never resolves, so it cannot look like "no deadlines".
+    await expect(fetchUpcomingTasks([course], 14, now)).rejects.toThrow(/non-JSON/);
     const logged = warn.mock.calls.flat().join(" ");
     expect(logged).toContain(garbage.slice(0, 300));
     expect(logged).not.toContain("TAIL-NOT-LOGGED");
-    // Whether it surfaces as an incomplete read or a thrown CanvasError, it must not look like "no deadlines".
-    if (read instanceof Error) expect(read.message).toMatch(/non-JSON|unrecognized/i);
-    else expect(read.complete).toBe(false);
   });
 
   it("an object body with neither data nor items is rejected and its head is logged", async () => {
