@@ -238,14 +238,18 @@ export async function fetchMissingFiles(
   ids: number[],
 ): Promise<{ files: CanvasFile[]; unresolved: number[] }> {
   const read = async (id: number): Promise<CanvasFile | null> => {
+    let refused: unknown;
     for (const path of [`/courses/${courseId}/files/${id}`, `/files/${id}`]) {
       try {
         const file = normalizeFile(await getOne<Raw>(path));
         if (file) return file;
       } catch (error) {
         if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+        refused ??= error; // the course-scoped attempt, so the note names the course
       }
     }
+    // Both paths refused: record one skip so the partial-source note shows it (T-2165). The id still lands in `unresolved`.
+    if (refused) skippable(refused);
     return null;
   };
   const found = await mapLimit(ids, 4, read);

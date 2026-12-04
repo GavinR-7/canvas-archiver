@@ -53,6 +53,6 @@ describe("per-course 403 is a skip", () => {
       ],
       [{ id: 12, name: "Signals", courseCode: "ECE 3030" }],
     );
-    expect(notes).toEqual(["ECE 3030: files, modules", "Course 99: pages"]);
+    expect(notes).toEqual(["ECE 3030: files, modules (access denied); files (not found)", "Course 99: pages (access denied)"]);
   });
 });
