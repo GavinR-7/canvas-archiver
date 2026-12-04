@@ -83,6 +83,7 @@ export interface CourseSources {
   external?: ExternalFile[];
   /** File ids a module or page names that Canvas would not hand over (no access, deleted). */
   unresolvedFileIds?: number[];
+  discussionWarnings?: string[];
 }
 
 export interface PlannedItem {
@@ -123,6 +124,7 @@ export interface CoursePlan {
   dir: string[];
   items: PlannedItem[];
   skipped: SkippedFile[];
+  discussionWarnings?: string[];
 }
 
 /** `course files/Lectures/Week 1` → `["Lectures", "Week 1"]` */
@@ -293,7 +295,8 @@ export function planCourse(
   for (const { entry, name } of named) if (entry.doc) items.push(entry.build(name));
 
   items.sort((a, b) => a.path.join("/").localeCompare(b.path.join("/"), undefined, { numeric: true }));
-  return { courseId: course.id, folder, dir, items, skipped };
+  return { courseId: course.id, folder, dir, items, skipped,
+    ...(sources.discussionWarnings?.length ? { discussionWarnings: sources.discussionWarnings } : {}) };
 }
 
 /** Course folder names already handed out, by Canvas course id. Persisted between runs (`dirs.ts`). */
