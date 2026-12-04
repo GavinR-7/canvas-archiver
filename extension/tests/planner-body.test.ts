@@ -56,3 +56,45 @@ describe("planner body shapes", () => {
     expect(read instanceof Error ? read.message : read.complete).toBeTruthy();
   });
 });
+
+// 2026-12-04 regression: one "announcement" item (a type the ignore list was missing) blanked the whole planner.
+// Unknown-but-typed entries are skipped and logged; malformed entries make the read incomplete without erasing the rest.
+describe("unknown and malformed planner entries", () => {
+  const announcement = {
+    course_id: 1, plannable_type: "announcement", plannable_id: 9, plannable_date: "2026-10-25T16:41:06Z",
+    plannable: { id: 9, title: "Office Hours today" },
+  };
+
+  it("an announcement beside an assignment: the assignment survives, the read stays complete", async () => {
+    stubFetch(JSON.stringify([announcement, entry]));
+    const read = await fetchUpcomingTasks([course], 14, now);
+    expect(read.complete).toBe(true);
+    expect(read.error).toBeNull();
+    expect(read.tasks.map((t) => t.title)).toEqual(["Problem set"]);
+  });
+
+  it("a brand-new plannable type is skipped with a console note, never fatal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(JSON.stringify([{ ...announcement, plannable_type: "sub_assignment" }, entry]));
+    const read = await fetchUpcomingTasks([course], 14, now);
+    expect(read.complete).toBe(true);
+    expect(read.tasks).toHaveLength(1);
+    expect(warn.mock.calls.flat().join(" ")).toContain("sub_assignment");
+  });
+
+  it("a malformed entry beside a good one: the good one survives, the read is marked incomplete", async () => {
+    stubFetch(JSON.stringify([{}, entry]));
+    const read = await fetchUpcomingTasks([course], 14, now);
+    expect(read.complete).toBe(false);
+    expect(read.tasks.map((t) => t.title)).toEqual(["Problem set"]);
+    expect(String(read.error)).toContain("skipped");
+  });
+
+  it("every entry malformed: the old unreadable-collection error stands", async () => {
+    stubFetch(JSON.stringify([{}, null]));
+    const read = await fetchUpcomingTasks([course], 14, now);
+    expect(read.complete).toBe(false);
+    expect(read.tasks).toEqual([]);
+    expect(String(read.error)).toContain("unreadable planner collection");
+  });
+});
