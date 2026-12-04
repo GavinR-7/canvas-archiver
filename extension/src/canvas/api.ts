@@ -82,28 +82,45 @@ export async function fetchUpcomingTasks(
     throw error;
   }
 
-  const knownIgnored = new Set(["wiki_page", "planner_note", "calendar_event", "assessment_request"]);
-  if (raw.some((entry) => {
-    if (!entry || typeof entry !== "object" || hasApiError(entry)) return true;
-    if (knownIgnored.has(String(entry["plannable_type"]))) return false;
+  // Types the planner may carry that are simply not tasks. An entry whose type
+  // is not listed anywhere is SKIPPED and counted, never fatal: on 2026-12-04 a
+  // single "announcement" item (a type this list was missing) blanked the whole
+  // planner. One unknown entry must never cost the rest of the collection.
+  const knownIgnored = new Set(["wiki_page", "planner_note", "calendar_event", "assessment_request", "announcement"]);
+  const supported = new Set(["assignment", "quiz", "discussion_topic"]);
+  const unknownTypes = new Set<string>();
+  let malformed = 0;
+  const usable = raw.filter((entry) => {
+    if (!entry || typeof entry !== "object" || hasApiError(entry)) { malformed++; return false; }
+    // A missing or non-string type is a malformed entry, not a new Canvas type.
+    const type = entry["plannable_type"];
+    if (typeof type !== "string" || type === "") { malformed++; return false; }
+    if (knownIgnored.has(type)) return false;
+    if (!supported.has(type)) { unknownTypes.add(type); return false; }
     const item = entry["plannable"] as Record<string, unknown> | undefined;
-    return !["assignment", "quiz", "discussion_topic"].includes(String(entry["plannable_type"])) ||
+    const broken =
       !item || typeof item !== "object" || hasApiError(item) || typeof item["title"] !== "string" ||
       !Number.isSafeInteger(entry["plannable_id"] ?? item["id"]) ||
       !Object.hasOwn(entry, "plannable_date") ||
       (item["due_at"] !== undefined && item["due_at"] !== null && (typeof item["due_at"] !== "string" || !Number.isFinite(Date.parse(item["due_at"])))) ||
       (entry["plannable_date"] !== null && !Number.isFinite(Date.parse(String(entry["plannable_date"]))));
-  })) {
+    if (broken) { malformed++; return false; }
+    return true;
+  });
+  if (unknownTypes.size > 0)
+    console.warn(`[canvas] planner: skipped unknown plannable type(s): ${[...unknownTypes].join(", ")}`);
+  if (malformed > 0 && usable.length === 0) {
     return { tasks: [], complete: false, unavailableCourseIds: courses.map((course) => course.id), error: new CanvasError("Canvas returned an unreadable planner collection.") };
   }
+  const partialError = malformed > 0 ? new CanvasError(`${malformed} planner item(s) were unreadable and were skipped.`) : null;
   const lookup = new Map(courses.map((course) => [course.id, course]));
 
-  const tasks = raw
+  const tasks = usable
     .map((item) => normalizePlannerItem(item, lookup))
     .filter((task): task is Task => task !== null)
     // The planner respects its own window, but an item whose due date was
     // nudged after the fact can still arrive outside it.
     .filter((task) => inTaskWindow(task.dueAt, window))
     .sort(byDueDate);
-  return { tasks, complete: true, unavailableCourseIds: [], error: null };
+  return { tasks, complete: malformed === 0, unavailableCourseIds: [], error: partialError };
 }
