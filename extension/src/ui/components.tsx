@@ -73,17 +73,14 @@ export function ErrorBanner({
 }) {
   const expired = error.kind === "session-expired";
 
+  // T-2138: nothing here is red. A source that could not be read is a partial result, not a failure of the whole view.
   return (
     <div
       role="alert"
-      className={`rounded-lg border p-3 text-sm ${
-        expired
-          ? "border-amber-400/50 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-          : "border-red-400/50 bg-red-500/10 text-red-900 dark:text-red-200"
-      }`}
+      className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
     >
       <p className="font-medium">
-        {expired ? `You're signed out of ${service}` : `Couldn't reach ${service}`}
+        {expired ? `You're signed out of ${service}` : `Partial results: couldn't read ${service}`}
       </p>
       <p className="mt-1 opacity-90">{error.message}</p>
       {expired && (
@@ -96,6 +93,22 @@ export function ErrorBanner({
           Open {service} and sign in →
         </a>
       )}
+    </div>
+  );
+}
+
+/** What Canvas refused this refresh (403/404), one line per course. Renders nothing when nothing was skipped. */
+export function PartialSourceNote({ skipped }: { skipped: string[] | undefined }) {
+  if (!skipped || skipped.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+      <p className="font-medium">Some sources were skipped</p>
+      <p className="mt-1 opacity-90">Canvas did not let this extension read them, so the rest is shown without them:</p>
+      <ul className="mt-1 list-disc pl-5 opacity-90">
+        {skipped.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
     </div>
   );
 }

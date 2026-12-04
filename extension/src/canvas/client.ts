@@ -176,8 +176,8 @@ async function requestWithRetry(url: string): Promise<CanvasResponse<unknown>> {
     if (looksLikeSignIn(response, body)) throw new SessionExpiredError();
 
     if (response.status === 403)
-      throw new AccessDeniedError(`Canvas denied access to ${url}`);
-    if (response.status === 404) throw new NotFoundError(`Not found: ${url}`);
+      throw new AccessDeniedError(`Canvas denied access to ${url}`, url);
+    if (response.status === 404) throw new NotFoundError(`Not found: ${url}`, url);
     if (!response.ok)
       throw new CanvasError(`Canvas returned ${response.status} for ${url}`);
 
@@ -191,6 +191,9 @@ async function requestWithRetry(url: string): Promise<CanvasResponse<unknown>> {
     try {
       data = JSON.parse(body);
     } catch {
+      // T-2138: say what the body actually was. The first 300 chars tell a sign-in page or an HTML error
+      // from a changed API shape, without logging a whole (possibly private) response.
+      console.warn(`[canvas] non-JSON body from ${url}: ${body.slice(0, 300)}`);
       throw new CanvasError(`Canvas returned non-JSON content for ${url}`);
     }
 
@@ -233,6 +236,14 @@ export async function getOne<T>(
   return data as T;
 }
 
+/** A parsed body that is neither a list nor a known wrapper: log its head (first 300 chars) and build the error. */
+function unrecognizedList(path: string, payload: unknown): CanvasError {
+  let head: string;
+  try { head = (JSON.stringify(payload) ?? String(payload)).slice(0, 300); } catch { head = String(payload).slice(0, 300); }
+  console.warn(`[canvas] unrecognized list body from ${path}: ${head}`);
+  return new CanvasError("Canvas returned an unrecognized list while reading " + path);
+}
+
 /**
  * GET every page of a Canvas list endpoint.
  *
@@ -254,12 +265,13 @@ export async function getAll<T>(
     if (Array.isArray(payload)) {
       items.push(...(payload as T[]));
     } else if (payload && typeof payload === "object") {
-      // A few endpoints wrap their list, e.g. /planner/items in some versions.
-      const wrapped = (payload as Record<string, unknown>)["items"];
+      // A few endpoints wrap their list, e.g. /planner/items in some versions: `{items:[...]}` or `{data:[...]}`.
+      const record = payload as Record<string, unknown>;
+      const wrapped = Array.isArray(record["data"]) ? record["data"] : record["items"];
       if (Array.isArray(wrapped)) items.push(...(wrapped as T[]));
-      else throw new CanvasError("Canvas returned an unrecognized list while reading " + path);
+      else throw unrecognizedList(path, payload);
     } else {
-      throw new CanvasError("Canvas returned an unrecognized list while reading " + path);
+      throw unrecognizedList(path, payload);
     }
 
     // The `next` URL is chosen by the server. canvasFetch would reject an

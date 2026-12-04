@@ -5,6 +5,7 @@
 
 import { getAll, getOne } from "@/src/canvas/client";
 import { AccessDeniedError, NotFoundError } from "@/src/canvas/errors";
+import { skippable } from "@/src/canvas/skips";
 import { attachmentIds, imageOnlyIds } from "./attachments";
 import type { CanvasDocument, CanvasFile, CanvasFolder, CanvasModule, CourseSources } from "./plan";
 
@@ -57,7 +58,7 @@ async function tolerant<T>(read: () => Promise<T[]>): Promise<T[]> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof AccessDeniedError || error instanceof NotFoundError) return [];
+    if (skippable(error)) return [];
     throw error;
   }
 }
@@ -187,7 +188,7 @@ export async function fetchCoursePages(courseId: number): Promise<CanvasDocument
     try {
       return normalizePage(await getOne<Raw>(`/courses/${courseId}/pages/${encodeURIComponent(slug)}`));
     } catch (error) {
-      if (error instanceof AccessDeniedError || error instanceof NotFoundError) return null;
+      if (skippable(error)) return null;
       throw error;
     }
   });
@@ -222,7 +223,7 @@ export async function fetchCourseSyllabus(courseId: number): Promise<CanvasDocum
     const doc = normalizeSyllabus(courseId, course);
     return doc ? [doc] : [];
   } catch (error) {
-    if (error instanceof AccessDeniedError || error instanceof NotFoundError) return [];
+    if (skippable(error)) return [];
     throw error;
   }
 }

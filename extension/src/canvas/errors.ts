@@ -35,17 +35,22 @@ export class SessionExpiredError extends CanvasError {
  * resource and continue — one locked feature must never end a refresh.
  */
 export class AccessDeniedError extends CanvasError {
-  constructor(message: string) {
+  /** The URL that was refused, so a skip can be attributed to a course and resource. */
+  readonly url: string | undefined;
+  constructor(message: string, url?: string) {
     super(message);
     this.name = "AccessDeniedError";
+    this.url = url;
   }
 }
 
 /** Canvas returned 404. Often benign: a feature switched off for a course. */
 export class NotFoundError extends CanvasError {
-  constructor(message: string) {
+  readonly url: string | undefined;
+  constructor(message: string, url?: string) {
     super(message);
     this.name = "NotFoundError";
+    this.url = url;
   }
 }
 
