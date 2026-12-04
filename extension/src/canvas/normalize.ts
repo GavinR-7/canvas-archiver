@@ -28,6 +28,12 @@ function num(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** Planner responses can encode integer identifiers as decimal strings. */
+export function plannerNumericId(value: unknown): number | null {
+  const id = typeof value === "string" && /^[1-9]\d*$/.test(value) ? Number(value) : value;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 function iso(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -168,10 +174,10 @@ export function normalizePlannerItem(
   if (!kind) return null;
 
   const plannable = (raw["plannable"] ?? {}) as Record<string, unknown>;
-  const canvasId = num(raw["plannable_id"]) ?? num(plannable["id"]);
+  const canvasId = plannerNumericId(raw["plannable_id"] ?? plannable["id"]);
   if (!canvasId) return null;
 
-  const courseId = num(raw["course_id"]) ?? 0;
+  const courseId = plannerNumericId(raw["course_id"]) ?? 0;
   const course = courseLookup.get(courseId);
 
   // `plannable_date` is the planner's own notion of when this matters; for an

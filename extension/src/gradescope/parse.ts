@@ -110,18 +110,19 @@ export function parseCourses(html: string): GradescopeCourse[] {
   let termLabel: string | null = null;
 
   const token =
-    /<div[^>]*class="[^"]*courseList--term[^"]*"[^>]*>([\s\S]*?)<\/div>|<a\b([^>]*class="[^"]*\bcourseBox\b[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi;
+    /<(div|h[1-6])\b[^>]*class="[^"]*courseList--term[^"]*"[^>]*>([\s\S]*?)<\/\1>|<a\b([^>]*class="[^"]*\bcourseBox\b[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi;
 
   for (const match of html.matchAll(token)) {
-    if (match[1] !== undefined) {
-      termLabel = textOf(match[1]) || null;
+    const [, , heading, cardAttributes, cardBody] = match;
+    if (heading !== undefined) {
+      termLabel = textOf(heading) || null;
       continue;
     }
-    const href = attr(match[2] ?? "", "href");
+    const href = attr(cardAttributes ?? "", "href");
     const id = Number(/\/courses\/(\d+)/.exec(href ?? "")?.[1]);
     if (!id) continue;
 
-    const body = match[3] ?? "";
+    const body = cardBody ?? "";
     const shortName = textOf(innerOfClass(body, "courseBox--shortname") ?? "");
     const name = textOf(innerOfClass(body, "courseBox--name") ?? "") || shortName;
 

@@ -17,7 +17,7 @@ import type { TaskRead } from "@/src/lib/source-read";
 import type { Task } from "@/src/types/canvas";
 import { assertCanvasOrigin } from "@/src/canvas/url-guard";
 import { listGradescopeFiles, type GradescopeListing } from "./files";
-import { parseCourses, recognizedAssignments, recognizedCourses, type GradescopeCourse } from "./parse";
+import { recognizedAssignments, recognizedCourses, type GradescopeCourse } from "./parse";
 
 export class GradescopeSessionExpiredError extends SessionExpiredError {
   constructor() {
@@ -66,6 +66,13 @@ export function currentCourses(courses: GradescopeCourse[], now: Date): Gradesco
   return courses.filter((c) => c.termCode !== null && termSortKey(c.termCode) === newest);
 }
 
+function recognizedCurrentCourses(html: string, now: Date): GradescopeCourse[] {
+  const courses = recognizedCourses(html);
+  const current = currentCourses(courses, now);
+  if (courses.length > 0 && current.length === 0) throw new CanvasError("Gradescope course terms were not recognized.");
+  return current;
+}
+
 /** Gradescope assignments due in the next `days` days, across current courses. */
 export async function fetchGradescopeTasks(
   days: number,
@@ -76,10 +83,7 @@ export async function fetchGradescopeTasks(
   const window = taskWindow(now, days, overdueDays);
   try {
     const { html } = await getHtml("/account");
-    const courses = recognizedCourses(html);
-    const current = currentCourses(courses, now);
-    if (courses.length > 0 && current.length === 0) throw new CanvasError("Gradescope course terms were not recognized.");
-    for (const course of current) {
+    for (const course of recognizedCurrentCourses(html, now)) {
       const page = await getHtml("/courses/" + course.id);
       tasks.push(...recognizedAssignments(page.html, course));
     }
@@ -120,10 +124,8 @@ export async function fetchGradescopeFiles(
   const work = (async () => {
     try {
       const { html } = await getHtml("/account", budget.signal);
-      const courses = parseCourses(html);
-      if (courses.length === 0 && !/courseList/.test(html)) throw new GradescopeSessionExpiredError();
       await listGradescopeFiles(
-        currentCourses(courses, now).filter(include),
+        recognizedCurrentCourses(html, now).filter(include),
         async (path) => (await getHtml(path, budget.signal)).html,
         budget.signal,
         listing,
