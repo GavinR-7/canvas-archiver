@@ -126,7 +126,7 @@ export default function App() {
       const inputs: Parameters<typeof withGradescope>[0] = [];
       for (const course of allCourses.filter((c) => selected.has(c.id))) {
         setStatus(`Reading ${course.courseCode || course.name}…`);
-        inputs.push({ course, sources: await fetchCourseSources(course.id) });
+        inputs.push({ course, sources: await fetchCourseSources(course.id, { includeDiscussionEntries: true }) });
       }
       // The Canvas plan is published first and on its own: Gradescope is optional and may hang,
       // and must never hold up (or block) downloading Canvas files.
@@ -272,7 +272,12 @@ export default function App() {
           </p>
           <ul className="mt-2 space-y-1 text-sm text-zinc-600 dark:text-zinc-300">
             {plans.map((plan) => (
-              <li key={plan.courseId}>{plan.dir.join("/")}/ · {plan.items.length} items</li>
+              <li key={plan.courseId}>
+                {plan.dir.join("/")}/ · {plan.items.length} items
+                {plan.discussionWarnings?.map((warning, index) => (
+                  <p key={index} className="mt-1 text-amber-800 dark:text-amber-300">{warning}</p>
+                ))}
+              </li>
             ))}
           </ul>
           <button type="button" className={`${button} mt-3`} disabled={busy || !ready || summary.items === 0} onClick={() => start(false)}>
