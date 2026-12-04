@@ -18,7 +18,7 @@ describe("partial-source note", () => {
     ...EMPTY_SNAPSHOT,
     error: { kind: "other" as const, message: "Canvas returned an unreadable planner collection." },
     gradescopeError: { kind: "network" as const, message: "Gradescope page layout changed." },
-    skipped: ["ECE 3030: files, modules", "Course 99: pages"],
+    skipped: ["ECE 3030: files, modules (access denied)", "Course 99: pages (not found)"],
   };
 
   it.each([["popup", Popup], ["upcoming", Upcoming]] as const)("%s lists what was skipped and shows no red banner", (_name, Page) => {
@@ -26,8 +26,8 @@ describe("partial-source note", () => {
     const html = renderToStaticMarkup(createElement(Page));
     const text = strip(html);
     expect(text).toContain("Some sources were skipped");
-    expect(text).toContain("ECE 3030: files, modules");
-    expect(text).toContain("Course 99: pages");
+    expect(text).toContain("ECE 3030: files, modules (access denied)");
+    expect(text).toContain("Course 99: pages (not found)");
     expect(text).toContain("Gradescope page layout changed.");
     expect(text).not.toContain("Couldn't reach");
     expect(html).not.toMatch(/red-\d/);

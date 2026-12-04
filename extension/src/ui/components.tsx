@@ -65,22 +65,25 @@ export function ErrorBanner({
   error,
   canvasOrigin,
   service = "Canvas",
+  partial = false,
 }: {
   error: SnapshotError;
   /** Where "sign in" should send the user. Named for Canvas, used for both. */
   canvasOrigin: string;
   service?: "Canvas" | "Gradescope" | "Ed Discussion";
+  /** True only when the rest of the view is still current (another source succeeded). A whole failed refresh is not partial. */
+  partial?: boolean;
 }) {
   const expired = error.kind === "session-expired";
 
-  // T-2138: nothing here is red. A source that could not be read is a partial result, not a failure of the whole view.
+  // T-2138: nothing here is red. T-2165: "Partial results" only when something else is current; a whole failed refresh says so.
   return (
     <div
       role="alert"
       className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
     >
       <p className="font-medium">
-        {expired ? `You're signed out of ${service}` : `Partial results: couldn't read ${service}`}
+        {expired ? `You're signed out of ${service}` : partial ? `Partial results: couldn't read ${service}` : `Couldn't refresh ${service}`}
       </p>
       <p className="mt-1 opacity-90">{error.message}</p>
       {expired && (
@@ -103,7 +106,7 @@ export function PartialSourceNote({ skipped }: { skipped: string[] | undefined }
   return (
     <div className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
       <p className="font-medium">Some sources were skipped</p>
-      <p className="mt-1 opacity-90">Canvas did not let this extension read them, so the rest is shown without them:</p>
+      <p className="mt-1 opacity-90">Canvas refused these or could not find them, so the rest is shown without them:</p>
       <ul className="mt-1 list-disc pl-5 opacity-90">
         {skipped.map((line) => (
           <li key={line}>{line}</li>

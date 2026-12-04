@@ -150,13 +150,13 @@ export default function App() {
 
         {gradescopeError && (
           <div className="mb-6">
-            <ErrorBanner error={gradescopeError} canvasOrigin={GRADESCOPE_ORIGIN} service="Gradescope" />
+            <ErrorBanner error={gradescopeError} canvasOrigin={GRADESCOPE_ORIGIN} service="Gradescope" partial />
           </div>
         )}
 
         {edError && (
           <div className="mb-6">
-            <ErrorBanner error={edError} canvasOrigin={ED_ORIGIN} service="Ed Discussion" />
+            <ErrorBanner error={edError} canvasOrigin={ED_ORIGIN} service="Ed Discussion" partial />
           </div>
         )}
 

@@ -49,22 +49,25 @@ export function takeSkips(): Skip[] {
 }
 
 /**
- * One note per course: "ECE 3030: files, modules". A 404 is usually a feature switched off, a 403 a locked one; both
- * mean "not read", which is all the note claims.
+ * One note per course, with the reason kept apart: "ECE 3030: files, modules (access denied); syllabus (not found)".
+ * A 404 is a missing resource, not a refusal, so it is never worded as a denial.
  */
 export function describeSkips(
   list: Skip[],
   courses: { id: number; name: string; courseCode: string }[],
 ): string[] {
-  const byCourse = new Map<number | null, Set<string>>();
+  const byCourse = new Map<number | null, { 403: Set<string>; 404: Set<string> }>();
   for (const s of list) {
-    const set = byCourse.get(s.courseId) ?? new Set<string>();
-    set.add(s.resource);
-    byCourse.set(s.courseId, set);
+    const entry = byCourse.get(s.courseId) ?? { 403: new Set<string>(), 404: new Set<string>() };
+    entry[s.status].add(s.resource);
+    byCourse.set(s.courseId, entry);
   }
-  return [...byCourse].map(([id, resources]) => {
+  return [...byCourse].map(([id, entry]) => {
     const course = courses.find((c) => c.id === id);
     const label = id === null ? "Canvas" : course ? course.courseCode || course.name : `Course ${id}`;
-    return `${label}: ${[...resources].join(", ")}`;
+    const parts: string[] = [];
+    if (entry[403].size) parts.push(`${[...entry[403]].join(", ")} (access denied)`);
+    if (entry[404].size) parts.push(`${[...entry[404]].join(", ")} (not found)`);
+    return `${label}: ${parts.join("; ")}`;
   });
 }
