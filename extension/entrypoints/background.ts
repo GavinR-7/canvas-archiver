@@ -44,6 +44,7 @@ import { syncDue } from "@/src/sync/run";
 import { loadClasses } from "@/src/schedule/model";
 import { loadFeed, minutesUntilHour } from "@/src/feed/settings";
 import { ARCHIVE_SCHEDULE_KEY, loadArchiveSchedule, periodMinutes } from "@/src/files/schedule";
+import { recurringAlarm } from "@/src/lib/recurring-alarm";
 import { hasConsent } from "@/src/consent/consent";
 import { DEADLINE_LOOKAHEAD_DAYS, DEADLINE_OVERDUE_DAYS, taskWindow, tasksInWindow } from "@/src/lib/task-window";
 import type { TaskSource } from "@/src/types/canvas";
@@ -216,17 +217,15 @@ async function getSnapshot(): Promise<Snapshot> {
 /** Refresh from every source, then push due.json when the person has turned sync on. */
 const FEED_ALARM = "nightly-feed";
 
-/** (Re)create the daily alarm for the configured hour, or remove it. */
-async function scheduleFeed() {
+const scheduleFeed = recurringAlarm(FEED_ALARM, async () => {
   const feed = await loadFeed();
-  await chrome.alarms.clear(FEED_ALARM);
-  if (feed.enabled) {
-    void chrome.alarms.create(FEED_ALARM, {
-      delayInMinutes: minutesUntilHour(new Date(), feed.hour),
-      periodInMinutes: 24 * 60,
-    });
-  }
-}
+  if (!feed.enabled) return null;
+  return {
+    cadence: "hour:" + feed.hour,
+    periodInMinutes: 24 * 60,
+    initialTime: (now) => now + minutesUntilHour(new Date(now), feed.hour) * 60_000,
+  };
+});
 
 /** The run needs a page (folder handle, long loop), so open one without taking focus. */
 async function startFeed() {
@@ -236,15 +235,12 @@ async function startFeed() {
 
 const ARCHIVE_ALARM = "archive-schedule";
 
-/** One alarm per chosen interval, or none while automatic archive is off. */
-async function scheduleArchive() {
-  const schedule = await loadArchiveSchedule();
-  await chrome.alarms.clear(ARCHIVE_ALARM);
-  const period = periodMinutes(schedule.frequency);
-  if (period !== null) {
-    void chrome.alarms.create(ARCHIVE_ALARM, { delayInMinutes: period, periodInMinutes: period });
-  }
-}
+const scheduleArchive = recurringAlarm(ARCHIVE_ALARM, async () => {
+  const { frequency } = await loadArchiveSchedule();
+  const period = periodMinutes(frequency);
+  if (period === null) return null;
+  return { cadence: frequency, periodInMinutes: period, initialTime: (now) => now + period * 60_000 };
+});
 
 async function startArchive() {
   if (!(await hasConsent())) return;
@@ -272,12 +268,15 @@ function refreshAndSync(): Promise<Snapshot> {
 const REFRESH_ALARM = "refresh-and-sync";
 const REFRESH_EVERY_MINUTES = 120;
 
+const scheduleRefresh = recurringAlarm(REFRESH_ALARM, async () => ({
+  cadence: "120-minute",
+  periodInMinutes: REFRESH_EVERY_MINUTES,
+  initialTime: (now) => now + 60_000,
+}));
+
 export default defineBackground(() => {
-  // Alarms persist across worker restarts, but only fire while Chrome is running.
-  // Creating one with an existing name replaces it, so this is safe on every start.
-  void chrome.alarms.get(REFRESH_ALARM).then((existing) => {
-    if (!existing) void chrome.alarms.create(REFRESH_ALARM, { delayInMinutes: 1, periodInMinutes: REFRESH_EVERY_MINUTES });
-  });
+  // Preserve Chrome's alarms when present and restore the saved time when missing.
+  void scheduleRefresh();
   void scheduleFeed();
   void scheduleArchive();
   // First run: open a page that shows the disclosure (every page is gated).
@@ -290,9 +289,18 @@ export default defineBackground(() => {
     if (changes[ARCHIVE_SCHEDULE_KEY]) void scheduleArchive();
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === REFRESH_ALARM) void refreshAndSync();
-    if (alarm.name === FEED_ALARM) void startFeed();
-    if (alarm.name === ARCHIVE_ALARM) void startArchive();
+    if (alarm.name === REFRESH_ALARM) {
+      void scheduleRefresh();
+      void refreshAndSync();
+    }
+    if (alarm.name === FEED_ALARM) {
+      void scheduleFeed();
+      void startFeed();
+    }
+    if (alarm.name === ARCHIVE_ALARM) {
+      void scheduleArchive();
+      void startArchive();
+    }
   });
 
   /**
