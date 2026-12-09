@@ -81,7 +81,7 @@ export default function App() {
     ran.current = true;
     void (async () => {
       setBusy(true);
-      setStatus(AUTO_FEED ? "Nightly feed to HQ is running. This tab closes when it is done." : "Scheduled archive is running. This tab closes when it is done.");
+      setStatus(AUTO_FEED ? "Nightly feed is running. This tab closes when it is done." : "Scheduled archive is running. This tab closes when it is done.");
       const outcome = AUTO_FEED ? await runFeed(snapshot.courses) : await runScheduledArchive(snapshot.courses);
       setStatus(outcome.message);
       setBusy(false);
@@ -202,7 +202,7 @@ export default function App() {
           onChange={(e) => { setLayoutId(e.target.value as Layout["id"]); setPlans(null); setResult(null); }}
         >
           <option value="archive">Archive: Cornell/&lt;course&gt;/&lt;module&gt;/ (for browsing)</option>
-          <option value="ingest">HQ knowledge inbox: course-slug/NN-module/ + batch file</option>
+          <option value="ingest">Knowledge inbox: course-slug/NN-module/ + batch file</option>
         </select>
       </label>
 

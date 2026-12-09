@@ -11,6 +11,16 @@ Built with WXT, React and TypeScript on Manifest V3. 494 unit tests.
 > through Chrome Web Store review, and the Gradescope, Ed and chat paths have not
 > yet been confirmed against a live account (see [Limits](#limits-stated-plainly)).
 
+## Screenshots
+
+All four use synthetic data (an invented "Sample Student" and fake course codes); no real account was captured.
+
+| First run: consent | Upcoming |
+| --- | --- |
+| ![First-run consent screen](docs/store/1-first-run-consent.png) | ![Upcoming list across Canvas, Gradescope and Ed](docs/store/2-upcoming.png) |
+| **Week schedule** | **Settings** |
+| ![Week schedule](docs/store/3-week-schedule.png) | ![Settings](docs/store/4-settings.png) |
+
 ## The problem
 
 Cornell's Canvas gives students **no API tokens**. Cornell's own page says tokens
@@ -115,7 +125,7 @@ that session can and cannot go.
   Only if that fails, and only when the URL is on the Canvas origin, is it retried
   with the session. A URL on any other host never gets the session. The signed
   URL is not logged or stored.
-- **Embedded images start on the Canvas origin and are fetched cookie-less (T-532).**
+- **Embedded images start on the Canvas origin and are fetched cookie-less.**
   An image address comes from file metadata, not the page, so it is held to the
   same rule. An off-origin starting address is refused before any request, and
   images are fetched with `credentials: "omit"` (no session, no browser
@@ -124,11 +134,11 @@ that session can and cannot go.
   hides (`opaqueredirect`) are not checked: that hop is re-fetched with
   `redirect: "follow"`, so the destination and hop count are not enforced there.
   The guarantee that holds in every case is that no session is sent.
-- **No surprise network from the popup (T-548).** Opened off Canvas, the popup
+- **No surprise network from the popup.** Opened off Canvas, the popup
   reads only the stored snapshot. It does not wake the worker or refresh, and the
   refresh button is disabled. One function, `readSnapshot`, decides whether a read
   may reach the network.
-- **Signed-out is quiet (T-535).** Signed-out services no longer write errors
+- **Signed-out is quiet.** Signed-out services no longer write errors
   into `chrome://extensions`; the popup tells you to open Canvas instead.
 - **Narrow permissions.** Host access is Canvas, Gradescope and Ed only. GitHub
   and Anthropic access is requested at the moment you turn the feature on. No
@@ -177,9 +187,9 @@ To show it off, follow [`docs/demo-script.md`](docs/demo-script.md).
 ```
 extension/            the Chrome extension (src/, entrypoints/, tests/, spike/)
 cli/                  frozen Python reference implementation (Canvas knowledge)
-tools/hq-ingest/      optional script that ingests the archive layout
 docs/                 spec, privacy policy, due.json contract, store notes
 NEXT.md               roadmap
+LICENSE               MIT
 ```
 
 The Python CLI reached `login`, `list-courses` and `status` before the project

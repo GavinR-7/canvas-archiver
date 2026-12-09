@@ -29,10 +29,10 @@ No `tabs`, `cookies`, `webRequest` or `<all_urls>`.
 
 The checklist asked to widen or explain. Recommendation: **explain, do not widen.** Widening to other schools means either `<all_urls>` or a list of every Canvas host; both lengthen review and trigger the excessive-permissions rejection. The Canvas origin is a one-line array (`src/config/canvas.ts`), so a second school is a one-line change plus a new listing note, and Chrome's optional host permissions could later let a user grant their own school at runtime. Until then the listing says "for Cornell students" and the store description already does.
 
-## Left for Gavin (not done here, by design)
+## Left for the publisher (not done here, by design)
 
 1. Where the privacy policy is hosted (question card).
-2. Contact email in `docs/PRIVACY.md`, category, and the decision to publish at all (README still lists the store as out of scope).
+2. Contact method in `docs/PRIVACY.md` (currently the issue tracker), category, and the decision to publish at all (README still lists the store as out of scope).
 3. Developer account and fee, `wxt zip`, upload and submit.
 4. Reviewer test instructions: reviewers cannot sign in to Cornell Canvas. Use the screenshots plus a short screen recording.
-5. Real-account run of `knowledge/docs/canvas-v2-test-10min.md` on the exact zip before upload.
+5. A real-account test run on the exact zip before upload.

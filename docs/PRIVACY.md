@@ -1,6 +1,6 @@
 # Canvas Archiver privacy policy
 
-Last updated: 2026-10-24. Contact: [CONTACT EMAIL: Gavin to fill before publishing]. Publisher: Gavin Reis.
+Last updated: 2026-10-24. Contact: open an issue at https://github.com/GavinR-7/canvas-archiver/issues. Publisher: Gavin Reis.
 
 Canvas Archiver is a browser extension that shows a student's due dates and course files from their own Canvas, Gradescope and Ed Discussion accounts in one place, on their own computer.
 

@@ -1,5 +1,5 @@
 /**
- * Nightly feed into HQ's course knowledge. Opt-in; the inbox folder handle
+ * Nightly feed into a course knowledge inbox. Opt-in; the inbox folder handle
  * lives in IndexedDB (see handle-store), the on/off switch and last result
  * here. Nothing is sent anywhere: files are written to a folder on this machine.
  */

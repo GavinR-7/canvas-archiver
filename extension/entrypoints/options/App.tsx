@@ -191,7 +191,7 @@ export default function App() {
       </section>
 
       <section className="mt-6">
-        <h2 className="font-medium">Send deadlines to HQ</h2>
+        <h2 className="font-medium">Send deadlines to a GitHub repo</h2>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
           Off by default. When on, about every 2 hours the extension writes one file listing your upcoming deadlines
           (course, title, due time, link, done or not) to the GitHub repository below. Nothing else is sent: no grades,
@@ -237,14 +237,14 @@ export default function App() {
       <ExamDates />
 
       <section className="mt-10">
-        <h2 className="font-medium">Nightly feed to HQ course knowledge</h2>
+        <h2 className="font-medium">Nightly feed to a course knowledge inbox</h2>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
           Off by default. When on, each night the extension saves new or changed course files into a folder you choose
-          (HQ's course inbox). HQ's own nightly job then files them. Nothing is uploaded anywhere. Chrome has to be open at that
+          (a course inbox). A job of your own can then file them. Nothing is uploaded anywhere. Chrome has to be open at that
           time, and it has to still have your permission for the folder (choose "Allow on every visit" if Chrome asks).
         </p>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Pick a normal Windows folder such as C:\Users\gavin\hq-course-inbox. Chrome refuses \\wsl.localhost paths.
+          Pick a normal Windows folder such as C:\Users\YourName\course-inbox. Chrome refuses \\wsl.localhost paths.
         </p>
         <p className="mt-2 text-sm">
           Inbox folder: <strong>{inbox ? inbox.name : "none chosen"}</strong>{" "}
@@ -255,7 +255,7 @@ export default function App() {
         </p>
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={feed.enabled} onChange={(e) => void setFeedEnabled(e.target.checked)} />
-          Send new course files to HQ every night
+          Send new course files to the inbox every night
         </label>
         {feedNote && <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{feedNote}</p>}
         {feedStatus && (

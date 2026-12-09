@@ -1,5 +1,5 @@
 /**
- * Regressions for Anvil's T-461 findings on the stack: a course's folder follows its
+ * Regressions for review findings on the stack: a course's folder follows its
  * Canvas id (not the selection), a folder owned by another course is refused, a later
  * feed cannot overwrite an unconsumed batch, and tokens/keys do not outlive their feature.
  */
@@ -59,7 +59,7 @@ describe("course folders follow the Canvas course id", () => {
     expect(allocateCourseNames([a.course, b.course], ingestLayout)).toEqual(["cs1234", "cs1234-2"]);
   });
 
-  it("keeps B out of A's folder when only B is selected later (Anvil probe)", async () => {
+  it("keeps B out of A's folder when only B is selected later", async () => {
     stubStorage();
     const { files, sink } = disk();
 
@@ -123,7 +123,7 @@ describe("a later feed cannot overwrite an unconsumed batch", () => {
     return { load: async (p) => data.get(p.courseId) ?? emptyManifest(p.courseId), save: async (p, m) => void data.set(p.courseId, structuredClone(m)) };
   }
 
-  it("stages each run under its own folder; the first batch's bytes survive the second run (Anvil probe)", async () => {
+  it("stages each run under its own folder; the first batch's bytes survive the second run", async () => {
     const { files, sink } = disk();
     const store = memoryStore();
     const run = (html: string, at: string) =>
@@ -145,7 +145,7 @@ describe("a later feed cannot overwrite an unconsumed batch", () => {
     expect(hashText(files.get(entryOne.stage) as string)).toBe(entryOne.sha256);
   });
 
-  it("two runs starting in the same UTC second keep separate batches and staged bytes (Anvil T-465 P2)", async () => {
+  it("two runs starting in the same UTC second keep separate batches and staged bytes", async () => {
     const { files, sink } = disk();
     const store = memoryStore();
     const at = () => new Date("2026-10-25T02:00:00.100Z");
@@ -172,7 +172,7 @@ describe("a later feed cannot overwrite an unconsumed batch", () => {
 describe("tokens and keys do not outlive the feature", () => {
   const sync = { enabled: false, repo: "me/due", path: "due.json", token: "SYNTHETIC_GITHUB_TOKEN" };
 
-  it("GitHub token: kept while sync is on, gone from storage once it is off (Anvil probe)", async () => {
+  it("GitHub token: kept while sync is on, gone from storage once it is off", async () => {
     const data = stubStorage();
     await saveSettings({ ...sync, enabled: true });
     expect((await loadSettings()).token).toBe("SYNTHETIC_GITHUB_TOKEN");

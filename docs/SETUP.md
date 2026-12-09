@@ -4,13 +4,13 @@ The extension works with no setup. These three things are optional and off by de
 
 ## Nightly feed folder (Windows folder, not a WSL path)
 
-The feed saves new or changed course files into a folder, and HQ's nightly job files them into the course knowledge base.
+The feed saves new or changed course files into a folder, and a nightly job of your own can file them into a course knowledge base.
 
-1. In Windows, create the folder `C:\Users\gavin\hq-course-inbox` (any empty folder works; this is the one HQ reads).
+1. In Windows, create the folder `C:\Users\<you>\course-inbox` (any empty folder works; this is the one your ingest job reads).
 2. Extension Settings > Nightly feed > **Choose folder** > pick that folder > Allow. If Chrome asks again later, choose "Allow on every visit".
-3. Turn on "Send new course files to HQ every night". Chrome has to be open at the time.
+3. Turn on "Send new course files to the inbox every night". Chrome has to be open at the time.
 
-**Do not pick the `\\wsl.localhost\...` path.** Chrome refuses it ("contains system files"). The WSL side of the same folder is `/mnt/c/Users/gavin/hq-course-inbox`; HQ's ingest job reads it there. Nothing is uploaded anywhere; the files only move to that folder.
+**Do not pick the `\\wsl.localhost\...` path.** Chrome refuses it ("contains system files"). The WSL side of the same folder is `/mnt/c/Users/<you>/course-inbox`; an ingest job reads it there. Nothing is uploaded anywhere; the files only move to that folder.
 
 ## Ed Discussion
 

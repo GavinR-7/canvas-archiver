@@ -6,7 +6,7 @@ import { describeRun, whatChanged } from "@/src/files/summary";
 import { planCourse, type CanvasDocument } from "@/src/files/plan";
 import type { ItemOutcome } from "@/src/files/runner";
 
-describe("popup: is a Canvas tab active (T-535)", () => {
+describe("popup: is a Canvas tab active", () => {
   afterEach(() => vi.unstubAllGlobals());
   const stub = (query: () => Promise<Array<{ url?: string }>>) => vi.stubGlobal("chrome", { tabs: { query } });
 
@@ -32,7 +32,7 @@ describe("popup: is a Canvas tab active (T-535)", () => {
 const saved = (role: ItemOutcome extends infer O ? (O extends { role?: infer R } ? R : never) : never, n: number): ItemOutcome[] =>
   Array.from({ length: n }, (_, i) => ({ source: `${role}:${i}`, path: ["a"], status: "saved" as const, decision: "new" as const, role }));
 
-describe("Done line (T-535)", () => {
+describe("Done line", () => {
   it("says what the new items were, in a fixed order, and counts unchanged as skipped", () => {
     const outcomes = [...saved("image", 9), ...saved("attachment", 31), ...saved("handout", 1)];
     expect(whatChanged({ outcomes })).toBe("31 attachments, 9 images, 1 handout");
@@ -55,7 +55,7 @@ describe("Done line (T-535)", () => {
   });
 });
 
-describe("popup off Canvas is cache-only (T-548)", () => {
+describe("popup off Canvas is cache-only", () => {
   const stale = { ...EMPTY_SNAPSHOT, fetchedAt: "2020-01-01T00:00:00Z", error: { kind: "other" as const, message: "old" } };
   const io = (cached: Snapshot) => {
     const fetchSpy = vi.fn();

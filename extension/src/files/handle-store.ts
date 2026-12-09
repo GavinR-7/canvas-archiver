@@ -10,7 +10,7 @@
 const DB = "canvas-archiver";
 const STORE = "handles";
 const KEY = "download-root";
-/** The HQ knowledge inbox is a separate folder from the browsing archive. */
+/** The knowledge inbox is a separate folder from the browsing archive. */
 export const INBOX_KEY = "ingest-inbox";
 
 function open(): Promise<IDBDatabase> {

@@ -150,7 +150,7 @@ export async function runArchive(
       // A file the browser downloaded lives under Downloads, not in this folder: there is nothing here to verify.
       const onDisk = layout.verifyDisk && sink.keepsRecords && manifest.entries[item.source]?.method !== "downloads" ? await sink.size(item.path) : undefined;
       const prior = manifest.entries[item.source];
-      // Staged by an earlier ingest run that never wrote its batch: HQ cannot see it, so stage it again.
+      // Staged by an earlier ingest run that never wrote its batch: the ingest job cannot see it, so stage it again.
       const stranded = layout.id === "ingest" && prior?.unbatched === true;
       const decision = keep && !stranded ? decide(item, prior, onDisk) : "new";
       // Not re-downloaded (that would add a "(1)" copy each run), but never reported as present in the folder.
@@ -226,14 +226,14 @@ export async function runArchive(
   await checkpointing;
   await persist();
 
-  // The ingest batch goes last: its presence tells HQ every listed file is on disk.
+  // The ingest batch goes last: its presence tells the ingest job every listed file is on disk.
   let batch: string | null = null;
   if (layout.id === "ingest" && sink.keepsRecords && saved.length > 0) {
     const courses = Object.fromEntries(active.map((plan) => [plan.folder, plan.courseId]));
     const name = batchFileName(batchAt, runId);
     await sink.writeText(["_batches", name], `${JSON.stringify(buildBatch(batchAt, saved, courses), null, 2)}\n`);
     batch = name;
-    // Only now can HQ see every listed file, so only now may a later run call them unchanged.
+    // Only now can the ingest job see every listed file, so only now may a later run call them unchanged.
     for (const record of saved) {
       const folder = active.find((plan) => plan.folder === record.course);
       const entry = folder ? manifests.get(folder.courseId)?.entries[record.source] : undefined;

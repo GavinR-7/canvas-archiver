@@ -397,13 +397,13 @@ describe("runArchive", () => {
     expect(batch.files.map((f: { source: string }) => f.source).sort()).toEqual(["canvas:file/1", "canvas:file/2", "canvas:page/p"]);
     expect(batch.files[0].path.startsWith("ece3140/")).toBe(true);
 
-    disk.clear(); // HQ drained the inbox
+    disk.clear(); // the ingest job drained the inbox
     const second = await run();
     expect(second).toMatchObject({ saved: 0, unchanged: 3, batch: null });
     expect(disk.size).toBe(0);
   });
 
-  it("stages again after a batch write fails, so HQ never misses a file", async () => {
+  it("stages again after a batch write fails, so the ingest job never misses a file", async () => {
     const { sink, disk } = memorySink();
     const store = memoryStore();
     let failBatch = true;

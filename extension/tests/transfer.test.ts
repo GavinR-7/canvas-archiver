@@ -29,7 +29,7 @@ const deps = (fetchFn: typeof fetch, download: TransferDeps["download"] = null):
   return { fetch: fetchFn, download, sleep: async (ms) => void slept.push(ms), canvasOrigin: "https://canvas.cornell.edu", slept };
 };
 
-describe("embedded images (T-532)", () => {
+describe("embedded images", () => {
   const image = (url: string): PlannedItem => ({ ...item(url), imageOnly: true });
   const redirect = (to: string) => () => new Response(null, { status: 302, headers: { location: to } });
 

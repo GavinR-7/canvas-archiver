@@ -6,7 +6,7 @@ Prerequisites (your part, nothing here creates them): a Chrome Web Store develop
 
 | Blank | Where it goes |
 |---|---|
-| **Contact email** | Replace `[CONTACT EMAIL: Gavin to fill before publishing]` in `docs/PRIVACY.md`, and the dashboard's Account tab contact email (it must be verified there). |
+| **Contact email** | The privacy policy points to the repository issue tracker; add a monitored email there if you want one, and set the dashboard's Account tab contact email (it must be verified there). |
 | **Privacy policy URL** | Dashboard, Privacy tab, "Privacy policy URL". Publish `docs/PRIVACY.md` first (GitHub Pages is the recommendation on the hosting card), then paste the URL. |
 
 ## Before you upload

@@ -55,7 +55,7 @@ content you would not post** before publishing anything.
 
 1. Go to a non-Canvas tab (for example `https://example.com`) and click the icon.
    Capture the popup showing "open Canvas" guidance and the disabled refresh.
-   This is the T-548 choice: off Canvas it makes no network request.
+   This is by design: off Canvas it makes no network request.
 2. Popup, then **Course chat...**. Pick a course, tick that course's opt-in box
    (or use the no-key Find mode), ask "when is the first prelim?" and capture the
    answer with its numbered citation.

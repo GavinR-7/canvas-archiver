@@ -41,7 +41,7 @@ describe("buildDueFile", () => {
   });
 });
 
-const settings: SyncSettings = { enabled: true, repo: "GavinR-7/gavin-data", path: "due.json", token: "ghp_SECRET" };
+const settings: SyncSettings = { enabled: true, repo: "your-name/due-feed", path: "due.json", token: "ghp_SECRET" };
 
 const reply = (status: number, body: unknown = {}) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const b64 = (s: string) => btoa(s);
@@ -65,7 +65,7 @@ describe("putFile", () => {
     }) as unknown as typeof fetch;
     expect(await putFile(settings, "hello é", () => false, "msg", doFetch)).toEqual({ status: "updated", created: true });
     const put = calls[1];
-    expect(put?.url).toBe("https://api.github.com/repos/GavinR-7/gavin-data/contents/due.json");
+    expect(put?.url).toBe("https://api.github.com/repos/your-name/due-feed/contents/due.json");
     const body = JSON.parse(put?.init?.body as string);
     expect(body.sha).toBeUndefined();
     expect(new TextDecoder().decode(Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0)))).toBe("hello é");

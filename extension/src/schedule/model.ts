@@ -3,7 +3,7 @@
  * pure layout the weekly view draws from.
  *
  * Class times are never invented. They come only from what the person enters
- * or pastes (e.g. the table in gavin-data's knowledge/schedule.md); the list
+ * or pastes (e.g. a markdown schedule table); the list
  * starts empty. All times are wall-clock Eastern (the file says so).
  */
 

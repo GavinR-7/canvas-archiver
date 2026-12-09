@@ -1,7 +1,7 @@
 /**
  * The `due.json` contract.
  *
- * HQ's morning plan reads this file instead of asking Gavin what is due. It
+ * A planner can read this file instead of asking what is due. It
  * carries only what a plan needs: course, title, kind, when, where to open it,
  * and whether it is done or only guessed. No submission scores, no grades,
  * no private notes.

@@ -15,7 +15,7 @@ export interface SyncSettings {
   token: string;
 }
 
-export const DEFAULT_SETTINGS: SyncSettings = { enabled: false, repo: "GavinR-7/gavin-data", path: "due.json", token: "" };
+export const DEFAULT_SETTINGS: SyncSettings = { enabled: false, repo: "your-name/due-feed", path: "due.json", token: "" };
 
 export const API = "https://api.github.com";
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;

@@ -27,7 +27,7 @@ export interface ManifestEntry {
   /** For method "downloads": where the browser put the file, relative to the Downloads folder. The archive folder does not hold it. */
   savedTo?: string;
   /**
-   * Ingest layout only: the bytes are staged but no batch file lists them yet, and HQ only reads batches.
+   * Ingest layout only: the bytes are staged but no batch file lists them yet, and the consumer only reads batches.
    * The next run stages the item again instead of calling it unchanged; the flag is cleared once a batch lists it.
    */
   unbatched?: true;
@@ -134,7 +134,7 @@ export interface SavedRecord {
 }
 
 /**
- * The batch file HQ's nightly ingest reads (knowledge/courses/README.md,
+ * The batch file a nightly ingest reads (knowledge/courses/README.md,
  * "Ingest contract"). Paths are relative to the inbox and `/`-separated.
  * `courses` is an addition to the contract: the Canvas id for each slug, so
  * ingest can fill `course.json` without asking Canvas.
@@ -173,7 +173,7 @@ export function buildBatch(createdAt: Date, saved: SavedRecord[], courses: Recor
 /**
  * `2026-10-15T14:03:09.123Z` → `2026-10-15T140309.json`, the contract's file name (no colons: Windows).
  * `runId` makes it `2026-10-15T140309-<runId>.json`: the timestamp prefix keeps names chronological for
- * hq-ingest, the id keeps two runs in the same second from sharing a name.
+ * an ingest job, the id keeps two runs in the same second from sharing a name.
  */
 export function batchFileName(at: Date, runId?: string): string {
   return `${at.toISOString().replace(/\.\d+Z$/, "").replace(/:/g, "")}${runId ? `-${runId}` : ""}.json`;

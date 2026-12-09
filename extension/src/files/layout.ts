@@ -7,7 +7,7 @@
  *
  * `ingest`: the contract in `knowledge/courses/README.md`. `<course-slug>/…`
  *   with `NN-module-slug` folders, a flat `files/` for everything outside a
- *   module, `_syllabus/`, and a `_batches/<ISO>.json` written last. HQ's nightly
+ *   module, `_syllabus/`, and a `_batches/<ISO>.json` written last. a nightly
  *   job drains the inbox, so the incremental state cannot live there; it is
  *   kept in extension storage instead.
  */

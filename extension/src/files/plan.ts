@@ -5,7 +5,7 @@
  * Two layouts share one planner (see `layout.ts`):
  *
  *   archive  Cornell/<course>/<NN module>/<file>            (default; for people)
- *   ingest   <course-slug>/<NN-module-slug>/<file>          (HQ's nightly ingest)
+ *   ingest   <course-slug>/<NN-module-slug>/<file>          (a nightly ingest)
  *
  * An item is either a *download* (a Canvas file, fetched by URL) or *inline*
  * (a page, assignment, announcement or syllabus, rendered to an HTML file from
