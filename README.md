@@ -5,7 +5,7 @@ Gradescope and Ed Discussion in one place, on their own machine: what is due,
 every course file in a folder they chose, and an optional chat over their course
 text. Local-first and read-only. No backend, no account, no analytics.
 
-Built with WXT, React and TypeScript on Manifest V3. 494 unit tests.
+Built with WXT, React and TypeScript on Manifest V3. 523 unit tests.
 
 > **Status:** release candidate (PR #27), loaded unpacked. It has not been
 > through Chrome Web Store review, and the Gradescope, Ed and chat paths have not
