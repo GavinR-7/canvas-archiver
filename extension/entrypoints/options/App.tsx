@@ -195,7 +195,7 @@ export default function App() {
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
           Off by default. When on, about every 2 hours the extension writes one file listing your upcoming deadlines
           (course, title, due time, link, done or not) to the GitHub repository below. Nothing else is sent: no grades,
-          no files, no course content. Your morning plan reads that file.
+          no files, no course content. Other tools of yours can read that file.
         </p>
         <label className="mt-3 block text-sm">
           Repository

@@ -160,8 +160,8 @@ npm run build       # unpacked MV3 build in .output/chrome-mv3/
 ```
 
 Load `extension/.output/chrome-mv3/` at `chrome://extensions` (Developer mode,
-Load unpacked). Windows-side steps and first-run notes are in
-[`docs/CANVAS_V2_RC.md`](docs/CANVAS_V2_RC.md) and [`docs/SETUP.md`](docs/SETUP.md).
+Load unpacked). Feed-folder and due-date setup notes are in
+[`docs/SETUP.md`](docs/SETUP.md).
 To show it off, follow [`docs/demo-script.md`](docs/demo-script.md).
 
 ## Limits, stated plainly

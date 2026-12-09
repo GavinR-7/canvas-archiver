@@ -134,8 +134,8 @@ export interface SavedRecord {
 }
 
 /**
- * The batch file a nightly ingest reads (knowledge/courses/README.md,
- * "Ingest contract"). Paths are relative to the inbox and `/`-separated.
+ * The batch file a nightly ingest reads (the ingest layout
+ * contract). Paths are relative to the inbox and `/`-separated.
  * `courses` is an addition to the contract: the Canvas id for each slug, so
  * ingest can fill `course.json` without asking Canvas.
  */

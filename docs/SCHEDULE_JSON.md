@@ -16,6 +16,6 @@ Written by the extension next to `due.json` (same repo, same folder, same token)
 
 - `days`: `mon`..`sun`. `start`/`end`: 24-hour `HH:MM`, wall-clock in `timezone`.
 - Weekly recurring meetings only. Holidays and exceptions are not modelled.
-- Classes are never invented: they come from the table pasted into the Week schedule page (the `Course | Days | Time | Location` table in `knowledge/schedule.md` works as-is). Rows that cannot be read are reported and left out.
+- Classes are never invented: they come from the table pasted into the Week schedule page (a markdown table with columns `Course | Days | Time | Location` works as-is). Rows that cannot be read are reported and left out.
 - Habits are not in this file; only classes. Deadlines stay in `due.json`.
 - Order is stable and `generatedAt` is ignored when deciding whether to push, so an unchanged schedule makes no commit.
