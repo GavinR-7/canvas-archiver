@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 SOURCE="${1:-extension/spike}"
-WIN_USER="${WIN_USER:-gavin}"
+WIN_USER="${WIN_USER:-$USER}"
 DEST_ROOT="/mnt/c/Users/${WIN_USER}/canvas-archiver-ext"
 # Second argument overrides the destination folder name, so a build output
 # directory like extension/.output/chrome-mv3 can land somewhere legible.

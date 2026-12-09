@@ -9,7 +9,7 @@ content you would not post** before publishing anything.
 
 1. Build and load the RC: in a terminal, `cd extension && npm ci && npm run build`,
    then at `chrome://extensions` turn on Developer mode, choose **Load unpacked**
-   and pick `extension/.output/chrome-mv3/`. Windows steps: `docs/CANVAS_V2_RC.md`.
+   and pick `extension/.output/chrome-mv3/`. Windows tip: stage the build on a normal NTFS folder (`dev/sync-to-windows.sh`), since Chrome loads unpacked extensions unreliably from `\\wsl.localhost` paths.
 2. Pin the extension: puzzle icon, then the pin beside **Canvas Archiver**.
 3. Sign in to Canvas (`canvas.cornell.edu`), and to Gradescope and Ed if you use
    them, in the same Chrome profile. Accept the first-run consent screen.
@@ -55,7 +55,7 @@ content you would not post** before publishing anything.
 
 1. Go to a non-Canvas tab (for example `https://example.com`) and click the icon.
    Capture the popup showing "open Canvas" guidance and the disabled refresh.
-   This is the T-548 choice: off Canvas it makes no network request.
+   This is by design: off Canvas it makes no network request.
 2. Popup, then **Course chat...**. Pick a course, tick that course's opt-in box
    (or use the no-key Find mode), ask "when is the first prelim?" and capture the
    answer with its numbered citation.

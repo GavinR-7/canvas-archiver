@@ -5,9 +5,9 @@
  *   readable names, Canvas's folder structure kept for loose files, and a
  *   manifest kept in the folder next to the data.
  *
- * `ingest`: the contract in `knowledge/courses/README.md`. `<course-slug>/…`
+ * `ingest`: the layout a personal ingest job expects. `<course-slug>/…`
  *   with `NN-module-slug` folders, a flat `files/` for everything outside a
- *   module, `_syllabus/`, and a `_batches/<ISO>.json` written last. HQ's nightly
+ *   module, `_syllabus/`, and a `_batches/<ISO>.json` written last. A nightly
  *   job drains the inbox, so the incremental state cannot live there; it is
  *   kept in extension storage instead.
  */

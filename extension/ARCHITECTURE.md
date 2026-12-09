@@ -434,7 +434,7 @@ Builds are therefore staged onto the Windows filesystem:
 
 ```bash
 cd extension && npm run build:load
-# builds, then rsyncs to C:\Users\gavin\canvas-archiver-ext\canvas-archiver
+# builds, then rsyncs to C:\Users\<you>\canvas-archiver-ext\canvas-archiver
 ```
 
 `rsync --delete`, so a file removed from source does not linger in the loaded
@@ -444,7 +444,7 @@ The spike is staged the same way:
 
 ```bash
 ./dev/sync-to-windows.sh extension/spike
-# -> C:\Users\gavin\canvas-archiver-ext\spike
+# -> C:\Users\<you>\canvas-archiver-ext\spike
 ```
 
 ---

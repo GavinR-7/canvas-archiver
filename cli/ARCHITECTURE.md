@@ -587,9 +587,9 @@ captures the structured payload on the way past.
 - 63 tests: term-code parsing, config validation, token-redaction guarantees,
   and mocked tests over the Canvas→dataclass translation layer.
 
-Note on the repo: `/home/gavin` turned out to be an initialised git repo with no
-commits, which is why an unrelated `git status` listed `~/.ssh` as untracked.
-This project was given its own repository rather than committing into that one.
+Note on the repo: the home directory turned out to be an initialised git repo with
+no commits, so an unrelated `git status` listed dotfiles as untracked. This
+project was given its own repository rather than committing into that one.
 
 ### Phase 1.5 — auth rework: session cookies, and `canvasapi` removed
 

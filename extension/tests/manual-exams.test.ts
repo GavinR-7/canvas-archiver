@@ -71,7 +71,7 @@ describe("merge with parsed exams", () => {
   });
 });
 
-describe("review fixes (T-531)", () => {
+describe("review fixes", () => {
   const sibling = { ...course, id: 8, name: "Signals (section 2)", htmlUrl: "https://canvas/courses/8" } as Course;
   it("an entry for one course never replaces a parsed twin in another course that shares the catalog code", () => {
     const parsedOther = candidateToTask({ title: "Prelim 2", kind: "exam", at: "2026-11-06T00:30:00.000Z", allDay: false, evidence: "Prelim 2 Nov 5" } as never, sibling, "syllabus", null);

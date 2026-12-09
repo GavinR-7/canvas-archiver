@@ -1,5 +1,5 @@
 /**
- * One feed run: save every course's new or changed material into the HQ inbox
+ * One feed run: save every course's new or changed material into the knowledge inbox
  * (ingest layout + batch file). Runs in an extension page, because the folder
  * handle and a long download loop need one; the background alarm opens
  * `files.html?auto=feed` for it.

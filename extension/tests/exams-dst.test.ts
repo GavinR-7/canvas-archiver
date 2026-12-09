@@ -3,7 +3,7 @@ import type { Task } from "@/src/types/canvas";
 import { inWindow, windowEnd } from "@/src/dates/exams";
 
 // The Upcoming window is `days` local calendar days, like the Canvas reader's end date (setDate). An
-// elapsed-hours cutoff loses or gains an hour across a DST change (Anvil T-499).
+// elapsed-hours cutoff loses or gains an hour across a DST change.
 beforeAll(() => {
   process.env.TZ = "America/New_York";
   expect(new Date("2026-07-01T12:00:00Z").getTimezoneOffset()).toBe(240);

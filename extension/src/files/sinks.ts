@@ -226,7 +226,7 @@ export function folderManifestStore(sink: FileSink): ManifestStore {
 const STORAGE_PREFIX = "archiveManifest:";
 
 /**
- * Ingest layout: HQ's nightly job drains the inbox, so "what was already
+ * Ingest layout: a nightly job drains the inbox, so "what was already
  * saved" cannot be read back from it. It lives in extension storage instead.
  */
 export function storageManifestStore(): ManifestStore {

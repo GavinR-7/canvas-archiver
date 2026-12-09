@@ -1,9 +1,9 @@
 /**
  * The weekly schedule: classes you entered, with your deadlines on the days
  * they fall. Class times are never guessed: the list starts empty and fills
- * from what you paste (the table from gavin-data's schedule.md works as-is).
+ * from what you paste (the table from a markdown schedule table works as-is).
  * With deadline sync on (Settings), the classes are also written to
- * schedule.json next to due.json for HQ to read.
+ * schedule.json next to due.json for other tools to read.
  */
 
 import { useEffect, useMemo, useState } from "react";
