@@ -12,7 +12,7 @@ Prerequisites (your part, nothing here creates them): a Chrome Web Store develop
 ## Before you upload
 
 1. Do a real-account test run on the exact zip: sign in, check Upcoming, run a small archive, and confirm a second run downloads nothing new.
-2. Confirm the zip: `sha256sum canvas-archiver-extension-0.1.0-chrome.zip` must match the `.sha256` file next to it (`deliverables/products/canvas-archiver/store-kit/`). To rebuild from this branch: `cd extension && npx wxt zip` (output `extension/.output/canvas-archiver-extension-0.1.0-chrome.zip`). Rebuilt zips may differ in hash; if you rebuild, test that one.
+2. Build and checksum the zip locally: `cd extension && npm ci && npx wxt zip` writes `extension/.output/canvas-archiver-extension-0.1.0-chrome.zip`. Run `sha256sum` on it from that folder, save the line next to the zip (`sha256sum canvas-archiver-extension-0.1.0-chrome.zip > canvas-archiver-extension-0.1.0-chrome.zip.sha256`), and later verify the file you upload with `sha256sum -c canvas-archiver-extension-0.1.0-chrome.zip.sha256`. Hashes can differ between rebuilds, so test and upload the same file you checksummed.
 
 ## Steps
 
