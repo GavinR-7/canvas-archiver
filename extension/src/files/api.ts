@@ -7,6 +7,7 @@ import { getAll, getOne } from "@/src/canvas/client";
 import { AccessDeniedError, NotFoundError } from "@/src/canvas/errors";
 import { skippable } from "@/src/canvas/skips";
 import { attachmentIds, imageOnlyIds } from "./attachments";
+import { fetchDiscussionEntries, readDiscussionRows } from "./discussions";
 import type { CanvasDocument, CanvasFile, CanvasFolder, CanvasModule, CourseSources } from "./plan";
 
 type Raw = Record<string, unknown>;
@@ -259,8 +260,20 @@ export async function fetchMissingFiles(
   };
 }
 
-/** Everything the planner needs for one course. Each source degrades to empty on its own. */
-export async function fetchCourseSources(courseId: number): Promise<CourseSources> {
+async function fetchDiscussionSource(courseId: number, includeEntries: boolean) {
+  if (!includeEntries) return { documents: await fetchCourseDiscussions(courseId), warnings: [] };
+  const read = await readDiscussionRows("/courses/" + courseId + "/discussion_topics");
+  const topics = read.rows.map(normalizeDiscussion).filter((doc): doc is CanvasDocument => doc !== null);
+  const threads = await mapLimit(topics, 3, (topic) => fetchDiscussionEntries(courseId, topic));
+  const warnings = read.complete ? [] : ["The Canvas discussion topic list could not be read."];
+  for (const [index, topic] of topics.entries()) {
+    if (threads[index]?.complete === false) warnings.push("Some entries or replies could not be read for " + topic.title + ".");
+  }
+  return { documents: [...topics, ...threads.flatMap((thread) => thread.documents)], warnings };
+}
+
+/** Everything the planner needs for one course. */
+export async function fetchCourseSources(courseId: number, { includeDiscussionEntries = false } = {}): Promise<CourseSources> {
   const [modules, listed, folders, pages, assignments, announcements, discussions, syllabus] = await Promise.all([
     fetchCourseModules(courseId),
     fetchCourseFiles(courseId),
@@ -268,14 +281,15 @@ export async function fetchCourseSources(courseId: number): Promise<CourseSource
     fetchCoursePages(courseId),
     fetchCourseAssignments(courseId),
     fetchCourseAnnouncements(courseId),
-    fetchCourseDiscussions(courseId),
+    fetchDiscussionSource(courseId, includeDiscussionEntries),
     fetchCourseSyllabus(courseId),
   ]);
-  const documents = [...syllabus, ...pages, ...assignments, ...announcements, ...discussions];
+  const documents = [...syllabus, ...pages, ...assignments, ...announcements, ...discussions.documents];
   const known = new Set(listed.map((f) => f.id));
   const wanted = new Set<number>();
   for (const id of modules.flatMap((m) => m.fileIds)) if (!known.has(id)) wanted.add(id);
   for (const id of documents.flatMap((d) => d.attachmentIds ?? [])) if (!known.has(id)) wanted.add(id);
   const extra = await fetchMissingFiles(courseId, [...wanted]);
-  return { modules, files: [...listed, ...extra.files], folders, documents, unresolvedFileIds: extra.unresolved };
+  return { modules, files: [...listed, ...extra.files], folders, documents, unresolvedFileIds: extra.unresolved,
+    ...(discussions.warnings.length > 0 ? { discussionWarnings: discussions.warnings } : {}) };
 }
